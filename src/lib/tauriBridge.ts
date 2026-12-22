@@ -1,0 +1,212 @@
+import { invoke } from '@tauri-apps/api/core';
+
+export interface SystemTelemetry {
+  cpu_percent: number;
+  ram_used_gb: number;
+  ram_total_gb: number;
+  gpu_name: string;
+  gpu_percent: number;
+  gpu_temp_c: number;
+  gpu_vram_used_mb: number;
+  gpu_vram_total_mb: number;
+  battery_percent: number;
+  is_charging: boolean;
+  volume_percent: number;
+  brightness_percent: number;
+  wifi_connected: boolean;
+  wifi_name: string;
+  bluetooth_enabled: boolean;
+  dark_mode: boolean;
+  active_app_name: string;
+  active_window_title: string;
+  os_version: string;
+  cpu_brand: string;
+}
+
+export interface RunningWindow {
+  hwnd: number;
+  title: string;
+  process_name: string;
+  exe_path: string;
+  is_minimized: boolean;
+  is_focused: boolean;
+}
+
+export interface InstalledApp {
+  name: string;
+  path: string;
+  category: string;
+}
+
+export interface ShellConfig {
+  taskbar_hidden: boolean;
+  appbar_reserved: boolean;
+  glass_theme: 'dark' | 'light';
+  dock_magnification: boolean;
+  show_hw_telemetry: boolean;
+  default_message_channel: string;
+}
+
+export function isTauriRuntime(): boolean {
+  return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
+}
+
+const MOCK_TELEMETRY: SystemTelemetry = {
+  cpu_percent: 14,
+  ram_used_gb: 11.4,
+  ram_total_gb: 32.0,
+  gpu_name: 'NVIDIA GeForce RTX 5070 Laptop',
+  gpu_percent: 18,
+  gpu_temp_c: 44,
+  gpu_vram_used_mb: 1640,
+  gpu_vram_total_mb: 8192,
+  battery_percent: 92,
+  is_charging: true,
+  volume_percent: 68,
+  brightness_percent: 84,
+  wifi_connected: true,
+  wifi_name: 'Home-WiFi-6E',
+  bluetooth_enabled: true,
+  dark_mode: true,
+  active_app_name: 'Finder',
+  active_window_title: 'mymacOS Desktop',
+  os_version: 'Windows 11 Pro (24H2)',
+  cpu_brand: 'Intel Core Ultra 9',
+};
+
+const MOCK_WINDOWS: RunningWindow[] = [
+  {
+    hwnd: 101,
+    title: 'File Explorer',
+    process_name: 'explorer.exe',
+    exe_path: 'C:\\Windows\\explorer.exe',
+    is_minimized: false,
+    is_focused: true,
+  },
+  {
+    hwnd: 102,
+    title: 'Visual Studio Code',
+    process_name: 'Code.exe',
+    exe_path: 'C:\\Users\\User\\AppData\\Local\\Programs\\Microsoft VS Code\\Code.exe',
+    is_minimized: false,
+    is_focused: false,
+  },
+  {
+    hwnd: 103,
+    title: 'Microsoft Edge',
+    process_name: 'msedge.exe',
+    exe_path: 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
+    is_minimized: false,
+    is_focused: false,
+  },
+];
+
+const MOCK_APPS: InstalledApp[] = [
+  { name: 'File Explorer (Finder)', path: 'explorer.exe', category: 'System' },
+  { name: 'Windows Terminal', path: 'wt.exe', category: 'Developer' },
+  { name: 'Visual Studio Code', path: 'code', category: 'Developer' },
+  { name: 'Microsoft Edge', path: 'msedge.exe', category: 'Browser' },
+  { name: 'Google Chrome', path: 'chrome.exe', category: 'Browser' },
+  { name: 'Phone Link (SMS / iPhone / Android)', path: 'ms-phone:', category: 'Messaging' },
+  { name: 'Task Manager', path: 'taskmgr.exe', category: 'System' },
+  { name: 'Windows Settings', path: 'ms-settings:', category: 'System' },
+  { name: 'NVIDIA App', path: 'nvidia-app', category: 'Graphics' },
+  { name: 'Notepad', path: 'notepad.exe', category: 'Productivity' },
+  { name: 'Calculator', path: 'calc.exe', category: 'Utilities' },
+];
+
+export async function getSystemTelemetry(): Promise<SystemTelemetry> {
+  if (!isTauriRuntime()) return MOCK_TELEMETRY;
+  return invoke<SystemTelemetry>('get_system_telemetry');
+}
+
+export async function listOpenWindows(): Promise<RunningWindow[]> {
+  if (!isTauriRuntime()) return MOCK_WINDOWS;
+  return invoke<RunningWindow[]>('list_open_windows');
+}
+
+export async function focusWindow(hwnd: number): Promise<void> {
+  if (!isTauriRuntime()) return;
+  return invoke('focus_window', { hwnd });
+}
+
+export async function launchApp(target: string): Promise<void> {
+  if (!isTauriRuntime()) return;
+  return invoke('launch_app', { target });
+}
+
+export async function listInstalledApps(): Promise<InstalledApp[]> {
+  if (!isTauriRuntime()) return MOCK_APPS;
+  return invoke<InstalledApp[]>('list_installed_apps');
+}
+
+export async function setSystemVolume(percent: number): Promise<void> {
+  if (!isTauriRuntime()) return;
+  return invoke('set_system_volume', { percent });
+}
+
+export async function setSystemBrightness(percent: number): Promise<void> {
+  if (!isTauriRuntime()) return;
+  return invoke('set_system_brightness', { percent });
+}
+
+export async function setWindowsTaskbarHidden(hidden: boolean): Promise<boolean> {
+  if (!isTauriRuntime()) return hidden;
+  return invoke<boolean>('set_windows_taskbar_hidden', { hidden });
+}
+
+export async function setAppBarReserved(reserved: boolean): Promise<boolean> {
+  if (!isTauriRuntime()) return reserved;
+  return invoke<boolean>('set_appbar_reserved', { reserved });
+}
+
+export async function getShellConfig(): Promise<ShellConfig> {
+  if (!isTauriRuntime()) {
+    return {
+      taskbar_hidden: false,
+      appbar_reserved: true,
+      glass_theme: 'dark',
+      dock_magnification: true,
+      show_hw_telemetry: true,
+      default_message_channel: 'google-messages',
+    };
+  }
+  return invoke<ShellConfig>('get_shell_config');
+}
+
+export async function updateShellConfig(config: ShellConfig): Promise<void> {
+  if (!isTauriRuntime()) return;
+  return invoke('update_shell_config', { config });
+}
+
+export async function toggleShellWindow(label: string): Promise<void> {
+  if (!isTauriRuntime()) return;
+  return invoke('toggle_shell_window', { label });
+}
+
+export async function hideCurrentWindow(): Promise<void> {
+  if (!isTauriRuntime()) return;
+  return invoke('hide_current_window');
+}
+
+export async function openMessageChannel(
+  channelId: string,
+  url: string,
+  title: string
+): Promise<void> {
+  if (!isTauriRuntime()) {
+    window.open(url, '_blank', 'noopener,noreferrer');
+    return;
+  }
+  return invoke('open_message_channel', { channelId, url, title });
+}
+
+export async function runSystemAction(action: string): Promise<void> {
+  if (!isTauriRuntime()) return;
+  return invoke('run_system_action', { action });
+}
+
+export async function quitShell(): Promise<void> {
+  if (!isTauriRuntime()) return;
+  return invoke('quit_shell');
+}

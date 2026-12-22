@@ -1,0 +1,288 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  AppWindow,
+  Calculator,
+  Globe,
+  MessageCircle,
+  Search,
+  Terminal,
+  Zap,
+} from 'lucide-react';
+import {
+  hideCurrentWindow,
+  InstalledApp,
+  launchApp,
+  listInstalledApps,
+  openMessageChannel,
+  runSystemAction,
+  toggleShellWindow,
+} from '../lib/tauriBridge';
+
+interface SpotlightResult {
+  id: string;
+  title: string;
+  subtitle: string;
+  kind: 'math' | 'app' | 'message' | 'command' | 'web';
+  run: () => void;
+}
+
+function tryEvaluateMath(expr: string): string | null {
+  const cleaned = expr.trim();
+  if (!cleaned || !/^[0-9+\-*/().\s%^]+$/.test(cleaned)) return null;
+  if (!/[+\-*/%^]/.test(cleaned)) return null;
+  try {
+    // Safe arithmetic-only parser (no identifiers allowed by regex above)
+    const jsExpr = cleaned.replace(/\^/g, '**');
+    const result = Function(`"use strict"; return (${jsExpr});`)() as unknown;
+    if (typeof result === 'number' && Number.isFinite(result)) {
+      return Number(result.toFixed(6)).toString();
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+interface SpotlightProps {
+  onClose?: () => void;
+  onOpenMessages?: () => void;
+}
+
+export const Spotlight: React.FC<SpotlightProps> = ({ onClose, onOpenMessages }) => {
+  const [query, setQuery] = useState('');
+  const [apps, setApps] = useState<InstalledApp[]>([]);
+  const [selectedIdx, setSelectedIdx] = useState(0);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    inputRef.current?.focus();
+    listInstalledApps().then(setApps).catch(() => {});
+  }, []);
+
+  const dismiss = () => {
+    setQuery('');
+    if (onClose) onClose();
+    else hideCurrentWindow();
+  };
+
+  const quickCommands: SpotlightResult[] = useMemo(
+    () => [
+      {
+        id: 'cmd-messages',
+        title: 'Messages — SMS, RCS & Unified Inbox',
+        subtitle: 'Open mymacOS Messages Hub',
+        kind: 'message',
+        run: () => {
+          dismiss();
+          onOpenMessages ? onOpenMessages() : toggleShellWindow('messages');
+        },
+      },
+      {
+        id: 'cmd-rcs',
+        title: 'Google Messages (RCS & SMS)',
+        subtitle: 'Open native RCS/SMS WebView session',
+        kind: 'message',
+        run: () => {
+          dismiss();
+          openMessageChannel('google-messages', 'https://messages.google.com/web', 'Messages — SMS & RCS');
+        },
+      },
+      {
+        id: 'cmd-phonelink',
+        title: 'Phone Link (iPhone & Android SMS)',
+        subtitle: 'Launch Windows 11 Phone Link',
+        kind: 'message',
+        run: () => {
+          dismiss();
+          runSystemAction('phone_link');
+        },
+      },
+      {
+        id: 'cmd-lock',
+        title: 'Lock Screen',
+        subtitle: 'System Action · Windows Lock',
+        kind: 'command',
+        run: () => {
+          dismiss();
+          runSystemAction('lock');
+        },
+      },
+      {
+        id: 'cmd-sleep',
+        title: 'Sleep Lenovo',
+        subtitle: 'System Action · Suspend',
+        kind: 'command',
+        run: () => {
+          dismiss();
+          runSystemAction('sleep');
+        },
+      },
+      {
+        id: 'cmd-nvidia',
+        title: 'NVIDIA RTX 5070 Control',
+        subtitle: 'Graphics & Display Settings',
+        kind: 'command',
+        run: () => {
+          dismiss();
+          runSystemAction('nvidia_panel');
+        },
+      },
+      {
+        id: 'cmd-taskmgr',
+        title: 'Activity Monitor (Task Manager)',
+        subtitle: 'Inspect CPU, RAM & RTX 5070 usage',
+        kind: 'command',
+        run: () => {
+          dismiss();
+          runSystemAction('task_manager');
+        },
+      },
+    ],
+    []
+  );
+
+  const results = useMemo<SpotlightResult[]>(() => {
+    const q = query.trim().toLowerCase();
+    const list: SpotlightResult[] = [];
+
+    const mathResult = tryEvaluateMath(query);
+    if (mathResult !== null) {
+      list.push({
+        id: 'math-result',
+        title: `= ${mathResult}`,
+        subtitle: `Copy result for "${query.trim()}"`,
+        kind: 'math',
+        run: () => {
+          navigator.clipboard?.writeText(mathResult).catch(() => {});
+          dismiss();
+        },
+      });
+    }
+
+    const matchedCommands = q
+      ? quickCommands.filter(
+          (c) =>
+            c.title.toLowerCase().includes(q) || c.subtitle.toLowerCase().includes(q)
+        )
+      : quickCommands.slice(0, 4);
+    list.push(...matchedCommands);
+
+    const matchedApps = apps
+      .filter((a) => !q || a.name.toLowerCase().includes(q))
+      .slice(0, 6)
+      .map<SpotlightResult>((app) => ({
+        id: `app-${app.path}`,
+        title: app.name,
+        subtitle: `${app.category} · ${app.path}`,
+        kind: 'app',
+        run: () => {
+          dismiss();
+          launchApp(app.path);
+        },
+      }));
+    list.push(...matchedApps);
+
+    if (q) {
+      list.push({
+        id: 'web-search',
+        title: `Search Web for "${query.trim()}"`,
+        subtitle: 'Open in default browser',
+        kind: 'web',
+        run: () => {
+          dismiss();
+          launchApp(`https://www.google.com/search?q=${encodeURIComponent(query.trim())}`);
+        },
+      });
+    }
+
+    return list.slice(0, 8);
+  }, [query, apps, quickCommands]);
+
+  useEffect(() => {
+    setSelectedIdx(0);
+  }, [query]);
+
+  const handleKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      dismiss();
+    } else if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      setSelectedIdx((prev) => Math.min(prev + 1, Math.max(0, results.length - 1)));
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      setSelectedIdx((prev) => Math.max(prev - 1, 0));
+    } else if (e.key === 'Enter' && results[selectedIdx]) {
+      e.preventDefault();
+      results[selectedIdx].run();
+    }
+  };
+
+  const renderIcon = (kind: SpotlightResult['kind']) => {
+    switch (kind) {
+      case 'math':
+        return <Calculator className="w-4 h-4 text-amber-300" />;
+      case 'message':
+        return <MessageCircle className="w-4 h-4 text-emerald-300" />;
+      case 'command':
+        return <Zap className="w-4 h-4 text-sky-300" />;
+      case 'web':
+        return <Globe className="w-4 h-4 text-indigo-300" />;
+      default:
+        return <AppWindow className="w-4 h-4 text-white/85" />;
+    }
+  };
+
+  return (
+    <div className="w-full h-full p-3 flex flex-col justify-start select-none">
+      <div className="w-full rounded-[26px] liquid-glass-elevated overflow-hidden animate-glass-reveal">
+        {/* Search Input Bar */}
+        <div className="flex items-center gap-3 px-4 py-3.5 border-b border-white/15">
+          <Search className="w-5 h-5 text-white/75 shrink-0" />
+          <input
+            ref={inputRef}
+            type="text"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={handleKeyDown}
+            placeholder="Spotlight Search — Apps, SMS/RCS, Math (e.g. 128*4), Commands..."
+            className="w-full bg-transparent text-[16px] placeholder:text-white/45 focus:outline-none"
+          />
+          <kbd className="hidden sm:inline-block px-2 py-0.5 rounded-lg text-[11px] bg-white/12 border border-white/20 text-white/70 font-mono">
+            ESC
+          </kbd>
+        </div>
+
+        {/* Results */}
+        <div className="max-h-[340px] overflow-y-auto p-2 space-y-1">
+          {results.map((item, idx) => (
+            <button
+              key={item.id}
+              type="button"
+              onMouseEnter={() => setSelectedIdx(idx)}
+              onClick={item.run}
+              className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-2xl text-left transition-colors cursor-pointer ${
+                idx === selectedIdx
+                  ? 'bg-sky-500/75 text-white shadow-sm'
+                  : 'hover:bg-white/10'
+              }`}
+            >
+              <span className="w-8 h-8 rounded-xl bg-white/12 border border-white/20 flex items-center justify-center shrink-0">
+                {renderIcon(item.kind)}
+              </span>
+              <div className="min-w-0 flex-1">
+                <div className="text-[13.5px] font-medium truncate">{item.title}</div>
+                <div className="text-[11.5px] opacity-70 truncate">{item.subtitle}</div>
+              </div>
+              {idx === selectedIdx && (
+                <span className="text-[11px] opacity-80 font-mono flex items-center gap-1">
+                  <Terminal className="w-3 h-3" /> ↵
+                </span>
+              )}
+            </button>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+};
