@@ -2572,9 +2572,9 @@ pub fn run() {
 
             // Native Windows System Tray Menu with Exit & Force Stop Failsafes
             let open_messages =
-                MenuItem::with_id(app, "messages", "Open Messages (SMS / RCS)", true, None::<&str>)?;
+                MenuItem::with_id(app, "messages", "Open Messages", true, None::<&str>)?;
             let open_spotlight =
-                MenuItem::with_id(app, "spotlight", "Spotlight Search (Alt+Space)", true, None::<&str>)?;
+                MenuItem::with_id(app, "spotlight", "Application Search (Alt+Space)", true, None::<&str>)?;
             let open_settings =
                 MenuItem::with_id(app, "settings", "mymacOS System Settings", true, None::<&str>)?;
             let restore_tb = MenuItem::with_id(

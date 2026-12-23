@@ -300,7 +300,7 @@ export const Dock: React.FC<DockProps> = ({
     return {
       files: {
         id: 'files',
-        label: 'Files (Desktop & Drives)',
+        label: 'Files Management',
         icon: <FilesPrismIcon className="w-full h-full" />,
         running: true,
         draggable: true,
@@ -318,7 +318,7 @@ export const Dock: React.FC<DockProps> = ({
       },
       launchpad: {
         id: 'launchpad',
-        label: 'Spotlight & Apps',
+        label: 'Application Search',
         icon: <LaunchpadIcon className="w-full h-full" />,
         draggable: true,
         internalWindow: 'spotlight',
@@ -327,7 +327,7 @@ export const Dock: React.FC<DockProps> = ({
       },
       messages: {
         id: 'messages',
-        label: 'Messages (SMS & RCS)',
+        label: 'Messages',
         icon: <MessagesIcon className="w-full h-full" />,
         badge: effectiveUnread,
         running: true,
@@ -371,7 +371,7 @@ export const Dock: React.FC<DockProps> = ({
       },
       gpu: {
         id: 'gpu',
-        label: 'Activity & RTX Monitor',
+        label: 'Task Manager',
         icon: <GpuMonitorIcon className="w-full h-full" />,
         draggable: true,
         processName: 'Taskmgr.exe',

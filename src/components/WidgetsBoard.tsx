@@ -67,7 +67,7 @@ const ACCENTS = [
 const SHORTCUT_PRESETS = [
   { label: 'Files (Explorer)', target: 'action:explorer' },
   { label: 'Default Browser', target: 'action:browser' },
-  { label: 'Messages (SMS/RCS)', target: 'action:messages' },
+  { label: 'Messages', target: 'action:messages' },
   { label: 'Windows Terminal', target: 'wt.exe' },
   { label: 'Task Manager', target: 'action:task_manager' },
   { label: 'Windows Settings', target: 'ms-settings:' },

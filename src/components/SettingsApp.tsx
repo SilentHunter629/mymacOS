@@ -1018,7 +1018,7 @@ export const SettingsApp: React.FC<SettingsAppProps> = ({ onClose, onThemeChange
                 </div>
                 <div className="rounded-2xl p-4 liquid-pill space-y-2">
                   <div className="font-semibold">Global Shell Hotkeys</div>
-                  <div className="flex justify-between"><span>Spotlight Search</span><kbd className="font-mono px-2 py-0.5 rounded bg-white/12">Alt + Space</kbd></div>
+                  <div className="flex justify-between"><span>Application Search</span><kbd className="font-mono px-2 py-0.5 rounded bg-white/12">Alt + Space</kbd></div>
                   <div className="flex justify-between"><span>Messages Hub</span><kbd className="font-mono px-2 py-0.5 rounded bg-white/12">Alt + M</kbd></div>
                   <div className="flex justify-between text-amber-300"><span>Restore Windows Taskbar (Failsafe)</span><kbd className="font-mono px-2 py-0.5 rounded bg-white/12">Ctrl + Alt + Shift + R</kbd></div>
                   <div className="flex justify-between text-rose-300"><span>Force Stop mymacOS &amp; Return to Windows UI</span><kbd className="font-mono px-2 py-0.5 rounded bg-white/12">Ctrl + Alt + Shift + Q</kbd></div>

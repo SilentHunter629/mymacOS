@@ -58,7 +58,7 @@ export const ShellMenu: React.FC = () => {
           className="w-full text-left px-2.5 py-1.5 rounded-[8px] hover:bg-[#0a84ff] hover:text-white transition-colors flex items-center gap-2 cursor-pointer"
         >
           <MessageSquare className="w-3.5 h-3.5 shrink-0 opacity-80" />
-          <span>Messages (SMS &amp; RCS)</span>
+          <span>Messages</span>
         </button>
 
         <button

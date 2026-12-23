@@ -283,7 +283,7 @@ export const Spotlight: React.FC<SpotlightProps> = ({
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={handleKeyDown}
-            placeholder="Spotlight Search — Apps, SMS/RCS, Math (e.g. 128*4), Commands..."
+            placeholder="Application Search — Apps, Messages, Math (e.g. 128*4), Commands..."
             className="w-full bg-transparent text-[16px] placeholder:opacity-45 focus:outline-none"
           />
           <kbd className="hidden sm:inline-block px-2 py-0.5 rounded-lg text-[11px] solid-panel-pill font-mono opacity-80">

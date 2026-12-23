@@ -152,7 +152,7 @@ export const MenuBar: React.FC<MenuBarProps> = ({
                 }}
                 className="w-full text-left px-2.5 py-1 rounded-[7px] hover:bg-[#0a84ff] hover:text-white transition-colors"
               >
-                Messages (SMS &amp; RCS)
+                Messages
               </button>
               <button
                 type="button"
@@ -270,14 +270,14 @@ export const MenuBar: React.FC<MenuBarProps> = ({
           <circle cx="12" cy="20" r="1.1" fill="currentColor" stroke="none" />
         </svg>
 
-        {/* Spotlight */}
+        {/* Application Search */}
         <button
           type="button"
           onClick={() =>
             onToggleSpotlight ? onToggleSpotlight() : toggleShellWindow('spotlight')
           }
           className="p-0.5 rounded hover:bg-white/15 opacity-90 hover:opacity-100 cursor-pointer"
-          title="Spotlight Search (Alt + Space)"
+          title="Application Search (Alt + Space)"
         >
           <svg width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round">
             <circle cx="11" cy="11" r="7" />
