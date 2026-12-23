@@ -500,7 +500,6 @@ mod platform {
     use std::os::windows::process::CommandExt;
     use std::path::Path;
     use std::process::Command;
-    use std::sync::atomic::{AtomicI8, Ordering};
     use std::sync::{Mutex, OnceLock};
     use std::time::{Duration, Instant};
     use windows_sys::Win32::Foundation::{
@@ -535,19 +534,17 @@ mod platform {
     };
     use windows_sys::Win32::UI::Shell::{
         ExtractIconExW, SHAppBarMessage, SHGetFileInfoW, SHQueryUserNotificationState, ABE_TOP,
-        ABM_GETSTATE, ABM_NEW, ABM_QUERYPOS, ABM_REMOVE, ABM_SETPOS, ABM_SETSTATE, ABS_AUTOHIDE,
-        APPBARDATA, QUNS_PRESENTATION_MODE, QUNS_RUNNING_D3D_FULL_SCREEN, SHFILEINFOW, SHGFI_ICON,
-        SHGFI_LARGEICON,
+        ABM_NEW, ABM_QUERYPOS, ABM_REMOVE, ABM_SETPOS, APPBARDATA, QUNS_PRESENTATION_MODE,
+        QUNS_RUNNING_D3D_FULL_SCREEN, SHFILEINFOW, SHGFI_ICON, SHGFI_LARGEICON,
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         DestroyIcon, EnumWindows, FindWindowExW, FindWindowW, GetClassNameW, GetClientRect,
         GetCursorPos, GetForegroundWindow, GetIconInfo, GetWindowLongW, GetWindowRect,
         GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindowVisible,
-        IsZoomed, PostMessageW, SetForegroundWindow, SetWindowPos, ShowWindow,
-        SystemParametersInfoW, GWL_EXSTYLE, HICON, HWND_BOTTOM, HWND_NOTOPMOST, HWND_TOPMOST,
-        ICONINFO, SPIF_SENDCHANGE, SPI_SETWORKAREA, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
-        SWP_NOZORDER, SWP_SHOWWINDOW, SW_HIDE, SW_MAXIMIZE, SW_MINIMIZE, SW_RESTORE, SW_SHOW,
-        SW_SHOWNOACTIVATE, WM_CLOSE, WS_EX_TOOLWINDOW,
+        IsZoomed, PostMessageW, SetForegroundWindow, SetWindowPos, ShowWindow, GWL_EXSTYLE, HICON,
+        HWND_BOTTOM, HWND_NOTOPMOST, HWND_TOPMOST, ICONINFO, SWP_NOACTIVATE, SWP_NOMOVE,
+        SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, SW_HIDE, SW_MAXIMIZE, SW_MINIMIZE, SW_RESTORE,
+        SW_SHOW, SW_SHOWNOACTIVATE, WM_CLOSE, WS_EX_TOOLWINDOW,
     };
 
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -555,7 +552,6 @@ mod platform {
     static START_MENU_CACHE: OnceLock<Mutex<Option<(Instant, Vec<InstalledApp>)>>> =
         OnceLock::new();
     static SMTC_CACHE: OnceLock<Mutex<Option<(Instant, NowPlayingMedia)>>> = OnceLock::new();
-    static SAVED_TASKBAR_AUTOHIDE: AtomicI8 = AtomicI8::new(-1);
 
     fn wide(s: &str) -> Vec<u16> {
         OsStr::new(s).encode_wide().chain(std::iter::once(0)).collect()
@@ -830,90 +826,29 @@ mod platform {
         }
     }
 
-    unsafe fn get_windows_taskbar_autohide() -> bool {
-        let mut abd: APPBARDATA = std::mem::zeroed();
-        abd.cbSize = std::mem::size_of::<APPBARDATA>() as u32;
-        (SHAppBarMessage(ABM_GETSTATE, &mut abd) & (ABS_AUTOHIDE as usize)) != 0
-    }
-
-    unsafe fn set_windows_taskbar_autohide(enable: bool) {
-        let primary = FindWindowW(wide("Shell_TrayWnd").as_ptr(), std::ptr::null());
-        if primary.is_null() {
-            return;
-        }
-        let mut abd: APPBARDATA = std::mem::zeroed();
-        abd.cbSize = std::mem::size_of::<APPBARDATA>() as u32;
-        abd.hWnd = primary;
-        abd.lParam = if enable { ABS_AUTOHIDE as LPARAM } else { 0 };
-        SHAppBarMessage(ABM_SETSTATE, &mut abd);
-    }
-
-    unsafe fn reclaim_primary_work_area_bottom() {
-        let primary = FindWindowW(wide("Shell_TrayWnd").as_ptr(), std::ptr::null());
-        if primary.is_null() {
-            return;
-        }
-        let mon = MonitorFromWindow(primary, MONITOR_DEFAULTTONEAREST);
-        if mon.is_null() {
-            return;
-        }
-        let mut mi: MONITORINFO = std::mem::zeroed();
-        mi.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
-        if GetMonitorInfoW(mon, &mut mi) != 0 && mi.rcWork.bottom < mi.rcMonitor.bottom {
-            let mut rc = mi.rcWork;
-            rc.bottom = mi.rcMonitor.bottom;
-            SystemParametersInfoW(
-                SPI_SETWORKAREA,
-                0,
-                &mut rc as *mut RECT as *mut c_void,
-                SPIF_SENDCHANGE,
-            );
-        }
-    }
-
     pub fn set_taskbar_hidden(hidden: bool) -> bool {
         unsafe {
-            if hidden {
-                let autohide_on = get_windows_taskbar_autohide();
-                if SAVED_TASKBAR_AUTOHIDE.load(Ordering::SeqCst) == -1 {
-                    SAVED_TASKBAR_AUTOHIDE.store(if autohide_on { 1 } else { 0 }, Ordering::SeqCst);
-                }
-                if autohide_on {
-                    set_windows_taskbar_autohide(false);
-                }
-                for_each_taskbar_hwnd(|hwnd| {
+            for_each_taskbar_hwnd(|hwnd| {
+                if hidden {
                     EnableWindow(hwnd, 0);
                     ShowWindow(hwnd, SW_HIDE);
-                });
-                reclaim_primary_work_area_bottom();
-            } else {
-                for_each_taskbar_hwnd(|hwnd| {
+                } else {
                     EnableWindow(hwnd, 1);
                     ShowWindow(hwnd, SW_SHOW);
-                });
-                if SAVED_TASKBAR_AUTOHIDE.swap(-1, Ordering::SeqCst) == 1 {
-                    set_windows_taskbar_autohide(true);
                 }
-            }
+            });
         }
         hidden
     }
 
     pub fn enforce_taskbar_hidden() {
         unsafe {
-            if get_windows_taskbar_autohide() {
-                if SAVED_TASKBAR_AUTOHIDE.load(Ordering::SeqCst) == -1 {
-                    SAVED_TASKBAR_AUTOHIDE.store(1, Ordering::SeqCst);
-                }
-                set_windows_taskbar_autohide(false);
-            }
             for_each_taskbar_hwnd(|hwnd| {
                 if IsWindowVisible(hwnd) != 0 {
                     EnableWindow(hwnd, 0);
                     ShowWindow(hwnd, SW_HIDE);
                 }
             });
-            reclaim_primary_work_area_bottom();
         }
     }
 

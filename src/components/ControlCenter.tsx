@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Bluetooth,
   MessageSquare,
@@ -55,6 +55,15 @@ export const ControlCenter: React.FC<ControlCenterProps> = ({
   const [media, setMedia] = useState<NowPlayingMedia>(EMPTY_MEDIA);
   const [volume, setVolume] = useState(68);
   const [brightness, setBrightness] = useState(84);
+  const volTimerRef = useRef<number | null>(null);
+  const brightTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (volTimerRef.current !== null) window.clearTimeout(volTimerRef.current);
+      if (brightTimerRef.current !== null) window.clearTimeout(brightTimerRef.current);
+    };
+  }, []);
 
   const refreshMedia = useCallback(async () => {
     try {
@@ -144,28 +153,41 @@ export const ControlCenter: React.FC<ControlCenterProps> = ({
 
   const handleVolumeChange = (val: number) => {
     setVolume(val);
-    void setSystemVolume(val);
+    if (volTimerRef.current !== null) window.clearTimeout(volTimerRef.current);
+    volTimerRef.current = window.setTimeout(() => {
+      volTimerRef.current = null;
+      void setSystemVolume(val);
+    }, 60);
+  };
+
+  const handleBrightnessChange = (val: number) => {
+    setBrightness(val);
+    if (brightTimerRef.current !== null) window.clearTimeout(brightTimerRef.current);
+    brightTimerRef.current = window.setTimeout(() => {
+      brightTimerRef.current = null;
+      void setSystemBrightness(val);
+    }, 60);
   };
 
   const sourceAccent = media.source_accent || '#0a84ff';
 
   return (
     <div className="w-full h-full p-2.5 select-none">
-      <div className="w-full rounded-[22px] p-3 liquid-glass-elevated animate-glass-reveal space-y-2.5 text-[12.5px]">
+      <div className="w-full max-h-full overflow-y-auto no-scrollbar rounded-[22px] p-3 solid-panel-surface animate-glass-reveal space-y-2.5 text-[12.5px]">
         {/* Top Bento Row */}
         <div className="grid grid-cols-2 gap-2.5">
-          <div className="rounded-[16px] p-2.5 liquid-pill space-y-2.5">
+          <div className="rounded-[16px] p-2.5 solid-panel-card space-y-2.5">
             <button
               type="button"
               onClick={() => runSystemAction('wifi_settings')}
-              className="w-full flex items-center gap-2.5 text-left cursor-pointer"
+              className="w-full flex items-center gap-2.5 text-left cursor-pointer rounded-[10px] p-1 -m-1 hover:bg-white/8 transition-colors"
             >
               <span className="w-7 h-7 rounded-full bg-[#0a84ff] flex items-center justify-center text-white shrink-0">
                 <Wifi className="w-3.5 h-3.5" />
               </span>
               <div className="min-w-0 leading-tight">
                 <div className="font-semibold">Wi-Fi</div>
-                <div className="text-[11px] opacity-60 truncate">
+                <div className="text-[11px] opacity-75 truncate">
                   {telemetry?.wifi_name || 'Connected'}
                 </div>
               </div>
@@ -174,14 +196,14 @@ export const ControlCenter: React.FC<ControlCenterProps> = ({
             <button
               type="button"
               onClick={() => runSystemAction('bluetooth_settings')}
-              className="w-full flex items-center gap-2.5 text-left cursor-pointer"
+              className="w-full flex items-center gap-2.5 text-left cursor-pointer rounded-[10px] p-1 -m-1 hover:bg-white/8 transition-colors"
             >
               <span className="w-7 h-7 rounded-full bg-[#0a84ff] flex items-center justify-center text-white shrink-0">
                 <Bluetooth className="w-3.5 h-3.5" />
               </span>
               <div className="min-w-0 leading-tight">
                 <div className="font-semibold">Bluetooth</div>
-                <div className="text-[11px] opacity-60 truncate">
+                <div className="text-[11px] opacity-75 truncate">
                   {telemetry?.bluetooth_enabled ? 'Phone Link' : 'Off'}
                 </div>
               </div>
@@ -192,9 +214,9 @@ export const ControlCenter: React.FC<ControlCenterProps> = ({
             <button
               type="button"
               onClick={handleToggleTheme}
-              className="rounded-[16px] px-2.5 py-2 liquid-pill flex items-center gap-2.5 cursor-pointer text-left"
+              className="rounded-[16px] px-2.5 py-2 solid-panel-card hover:brightness-110 transition-all flex items-center gap-2.5 cursor-pointer text-left"
             >
-              <span className="w-7 h-7 rounded-full bg-white/15 flex items-center justify-center shrink-0">
+              <span className="w-7 h-7 rounded-full solid-panel-pill flex items-center justify-center shrink-0">
                 {config?.glass_theme === 'light' ? (
                   <Sun className="w-3.5 h-3.5" />
                 ) : (
@@ -203,7 +225,7 @@ export const ControlCenter: React.FC<ControlCenterProps> = ({
               </span>
               <div className="leading-tight min-w-0">
                 <div className="font-semibold">Appearance</div>
-                <div className="text-[11px] opacity-60 capitalize">
+                <div className="text-[11px] opacity-75 capitalize">
                   {config?.glass_theme || 'dark'} Glass
                 </div>
               </div>
@@ -214,28 +236,28 @@ export const ControlCenter: React.FC<ControlCenterProps> = ({
               onClick={() =>
                 onOpenMessages ? onOpenMessages() : toggleShellWindow('messages')
               }
-              className="rounded-[16px] px-2.5 py-2 liquid-pill flex items-center gap-2.5 cursor-pointer text-left"
+              className="rounded-[16px] px-2.5 py-2 solid-panel-card hover:brightness-110 transition-all flex items-center gap-2.5 cursor-pointer text-left"
             >
               <span className="w-7 h-7 rounded-full bg-[#30d158] flex items-center justify-center text-white shrink-0">
                 <MessageSquare className="w-3.5 h-3.5" />
               </span>
               <div className="leading-tight min-w-0">
                 <div className="font-semibold">Messages</div>
-                <div className="text-[11px] opacity-60">SMS &amp; RCS</div>
+                <div className="text-[11px] opacity-75">SMS &amp; RCS</div>
               </div>
             </button>
           </div>
         </div>
 
         {/* macOS-Style Live Now Playing Media Module */}
-        <div className="relative rounded-[16px] p-2.5 liquid-pill space-y-2.5 overflow-hidden">
-          {media.has_session && media.thumbnail_data_url && (
-            <img
-              src={media.thumbnail_data_url}
-              alt=""
+        <div className="relative rounded-[16px] p-2.5 solid-panel-card space-y-2.5 overflow-hidden">
+          {media.has_session && (
+            <div
               aria-hidden="true"
-              className="pointer-events-none absolute inset-0 w-full h-full object-cover scale-125 blur-2xl opacity-25 saturate-150"
-              draggable={false}
+              className="pointer-events-none absolute inset-0"
+              style={{
+                background: `radial-gradient(circle at 18% 28%, ${sourceAccent}2e 0%, transparent 64%)`,
+              }}
             />
           )}
           <div className="relative z-10 flex items-center gap-3">
@@ -257,13 +279,13 @@ export const ControlCenter: React.FC<ControlCenterProps> = ({
                 />
               ) : (
                 <Music2
-                  className={`w-6 h-6 ${media.has_session ? 'text-white' : 'opacity-50'}`}
+                  className={`w-6 h-6 ${media.has_session ? 'text-white' : 'opacity-70'}`}
                 />
               )}
               {media.has_session && media.is_playing && (
                 <div
                   aria-hidden="true"
-                  className="absolute bottom-1 right-1 flex items-end gap-[2px] h-3 px-1 py-[2px] rounded bg-black/55 backdrop-blur-sm"
+                  className="absolute bottom-1 right-1 flex items-end gap-[2px] h-3 px-1 py-[2px] rounded bg-black/75"
                 >
                   <span
                     className="w-[2px] h-full rounded-full np-eq-bar"
@@ -290,11 +312,11 @@ export const ControlCenter: React.FC<ControlCenterProps> = ({
                     backgroundColor: media.has_session ? sourceAccent : 'rgba(148,163,184,0.6)',
                   }}
                 />
-                <span className="text-[10.5px] font-semibold uppercase tracking-wide opacity-75 truncate">
+                <span className="text-[10.5px] font-semibold uppercase tracking-wide opacity-80 truncate">
                   {media.has_session ? media.source_app || 'Now Playing' : 'Now Playing'}
                 </span>
                 {media.has_session && (
-                  <span className="text-[10px] opacity-55 shrink-0">
+                  <span className="text-[10px] opacity-70 shrink-0">
                     · {media.is_playing ? 'Playing' : 'Paused'}
                   </span>
                 )}
@@ -305,7 +327,7 @@ export const ControlCenter: React.FC<ControlCenterProps> = ({
               >
                 {media.has_session ? media.title || media.source_app : 'Not Playing'}
               </div>
-              <div className="text-[11px] opacity-65 truncate">
+              <div className="text-[11px] opacity-75 truncate">
                 {media.has_session
                   ? media.artist || media.album || media.source_app
                   : 'Play music in Spotify, Apple Music, or browser'}
@@ -320,7 +342,7 @@ export const ControlCenter: React.FC<ControlCenterProps> = ({
               onClick={() => void handleMediaAction('previous')}
               title="Previous track"
               aria-label="Previous track"
-              className="w-8 h-8 rounded-full flex items-center justify-center hover:bg-black/10 dark:hover:bg-white/15 active:scale-95 transition-all cursor-pointer"
+              className="w-8 h-8 rounded-full flex items-center justify-center hover:bg-white/12 active:scale-95 transition-all cursor-pointer"
             >
               <SkipBack className="w-4 h-4 fill-current" />
             </button>
@@ -348,7 +370,7 @@ export const ControlCenter: React.FC<ControlCenterProps> = ({
               onClick={() => void handleMediaAction('next')}
               title="Skip track"
               aria-label="Skip track"
-              className="w-8 h-8 rounded-full flex items-center justify-center hover:bg-black/10 dark:hover:bg-white/15 active:scale-95 transition-all cursor-pointer"
+              className="w-8 h-8 rounded-full flex items-center justify-center hover:bg-white/12 active:scale-95 transition-all cursor-pointer"
             >
               <SkipForward className="w-4 h-4 fill-current" />
             </button>
@@ -357,9 +379,9 @@ export const ControlCenter: React.FC<ControlCenterProps> = ({
           {/* Inline Media / System Volume Adjustment */}
           <div className="relative z-10 flex items-center gap-2 pt-0.5">
             {volume === 0 ? (
-              <VolumeX className="w-3.5 h-3.5 opacity-60 shrink-0" />
+              <VolumeX className="w-3.5 h-3.5 opacity-75 shrink-0" />
             ) : (
-              <Volume1 className="w-3.5 h-3.5 opacity-60 shrink-0" />
+              <Volume1 className="w-3.5 h-3.5 opacity-75 shrink-0" />
             )}
             <div className="mac-slider-wrap flex-1">
               <div className="mac-slider-fill" style={{ width: `${volume}%` }} />
@@ -373,18 +395,18 @@ export const ControlCenter: React.FC<ControlCenterProps> = ({
                 className="mac-slider-input"
               />
             </div>
-            <Volume2 className="w-3.5 h-3.5 opacity-60 shrink-0" />
-            <span className="text-[10.5px] opacity-65 tabular-nums w-7 text-right shrink-0">
+            <Volume2 className="w-3.5 h-3.5 opacity-75 shrink-0" />
+            <span className="text-[10.5px] opacity-75 tabular-nums w-7 text-right shrink-0">
               {volume}%
             </span>
           </div>
         </div>
 
         {/* Display Brightness Pill Slider (macOS inset icon style) */}
-        <div className="rounded-[16px] p-2.5 liquid-pill space-y-1.5">
+        <div className="rounded-[16px] p-2.5 solid-panel-card space-y-1.5">
           <div className="flex items-center justify-between font-semibold">
             <span>Display</span>
-            <span className="font-normal opacity-60 tabular-nums">{brightness}%</span>
+            <span className="font-normal opacity-75 tabular-nums">{brightness}%</span>
           </div>
           <div className="mac-slider-wrap">
             <div className="mac-slider-fill" style={{ width: `${brightness}%` }} />
@@ -397,19 +419,15 @@ export const ControlCenter: React.FC<ControlCenterProps> = ({
               min={10}
               max={100}
               value={brightness}
-              onChange={(e) => {
-                const val = Number(e.target.value);
-                setBrightness(val);
-                setSystemBrightness(val);
-              }}
+              onChange={(e) => handleBrightnessChange(Number(e.target.value))}
               className="mac-slider-input"
             />
           </div>
         </div>
 
         {/* Dynamic Host Hardware Telemetry Row */}
-        <div className="rounded-[16px] px-3 py-2.5 liquid-pill flex items-center justify-between gap-2">
-          <span className="opacity-70 truncate">
+        <div className="rounded-[16px] px-3 py-2.5 solid-panel-card flex items-center justify-between gap-2">
+          <span className="opacity-75 truncate">
             {telemetry?.device_short_name || 'This PC'}
           </span>
           <span className="font-mono text-[11px] tabular-nums opacity-90 shrink-0">
