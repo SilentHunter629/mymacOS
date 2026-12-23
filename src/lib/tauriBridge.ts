@@ -52,6 +52,19 @@ export interface InstalledApp {
   name: string;
   path: string;
   category: string;
+  icon_data_url?: string | null;
+}
+
+export interface NowPlayingMedia {
+  has_session: boolean;
+  title: string;
+  artist: string;
+  album: string;
+  source_app: string;
+  source_id: string;
+  source_accent: string;
+  is_playing: boolean;
+  thumbnail_data_url?: string | null;
 }
 
 export type DefaultBrowser = 'edge' | 'chrome' | 'firefox';
@@ -109,14 +122,6 @@ const MOCK_TELEMETRY: SystemTelemetry = {
 
 const MOCK_WINDOWS: RunningWindow[] = [
   {
-    hwnd: 101,
-    title: 'File Explorer',
-    process_name: 'explorer.exe',
-    exe_path: 'C:\\Windows\\explorer.exe',
-    is_minimized: false,
-    is_focused: true,
-  },
-  {
     hwnd: 102,
     title: 'Visual Studio Code',
     process_name: 'Code.exe',
@@ -135,18 +140,41 @@ const MOCK_WINDOWS: RunningWindow[] = [
 ];
 
 const MOCK_APPS: InstalledApp[] = [
-  { name: 'File Explorer (Finder)', path: 'explorer.exe', category: 'System' },
-  { name: 'Windows Terminal', path: 'wt.exe', category: 'Developer' },
+  { name: 'Microsoft Edge', path: 'msedge.exe', category: 'Browsers' },
+  { name: 'Google Chrome', path: 'chrome.exe', category: 'Browsers' },
+  { name: 'Firefox', path: 'firefox.exe', category: 'Browsers' },
+  { name: 'Discord', path: 'discord.exe', category: 'Communication' },
+  { name: 'WhatsApp', path: 'whatsapp:', category: 'Communication' },
+  { name: 'Slack', path: 'slack.exe', category: 'Communication' },
   { name: 'Visual Studio Code', path: 'code', category: 'Developer' },
-  { name: 'Microsoft Edge', path: 'msedge.exe', category: 'Browser' },
-  { name: 'Google Chrome', path: 'chrome.exe', category: 'Browser' },
-  { name: 'Phone Link (SMS / iPhone / Android)', path: 'ms-phone:', category: 'Messaging' },
+  { name: 'Windows Terminal', path: 'wt.exe', category: 'Developer' },
+  { name: 'Docker Desktop', path: 'docker', category: 'Developer' },
+  { name: 'Steam', path: 'steam://', category: 'Games' },
+  { name: 'NVIDIA App', path: 'nvidia-app', category: 'Games' },
+  { name: 'Xbox', path: 'xbox:', category: 'Games' },
+  { name: 'Spotify', path: 'spotify:', category: 'Media' },
+  { name: 'Apple Music', path: 'apple-music:', category: 'Media' },
+  { name: 'VLC Media Player', path: 'vlc.exe', category: 'Media' },
+  { name: 'Paint', path: 'mspaint.exe', category: 'Creative' },
+  { name: 'Snipping Tool', path: 'ms-screenclip:', category: 'Creative' },
+  { name: 'Notepad', path: 'notepad.exe', category: 'Productivity' },
+  { name: 'Calculator', path: 'calc.exe', category: 'Productivity' },
+  { name: 'File Explorer', path: 'explorer.exe', category: 'System' },
   { name: 'Task Manager', path: 'taskmgr.exe', category: 'System' },
   { name: 'Windows Settings', path: 'ms-settings:', category: 'System' },
-  { name: 'NVIDIA App', path: 'nvidia-app', category: 'Graphics' },
-  { name: 'Notepad', path: 'notepad.exe', category: 'Productivity' },
-  { name: 'Calculator', path: 'calc.exe', category: 'Utilities' },
 ];
+
+let MOCK_MEDIA_STATE: NowPlayingMedia = {
+  has_session: true,
+  title: 'Midnight City',
+  artist: 'M83',
+  album: "Hurry Up, We're Dreaming",
+  source_app: 'Spotify',
+  source_id: 'SpotifyAB.SpotifyMusic',
+  source_accent: '#1db954',
+  is_playing: true,
+  thumbnail_data_url: null,
+};
 
 export async function getSystemTelemetry(): Promise<SystemTelemetry> {
   if (!isTauriRuntime()) return MOCK_TELEMETRY;
@@ -429,6 +457,21 @@ export async function launchApp(target: string): Promise<void> {
 export async function listInstalledApps(): Promise<InstalledApp[]> {
   if (!isTauriRuntime()) return MOCK_APPS;
   return invoke<InstalledApp[]>('list_installed_apps');
+}
+
+export async function getNowPlayingMedia(): Promise<NowPlayingMedia> {
+  if (!isTauriRuntime()) return { ...MOCK_MEDIA_STATE };
+  return invoke<NowPlayingMedia>('get_now_playing_media');
+}
+
+export async function mediaControl(action: 'previous' | 'play_pause' | 'next'): Promise<void> {
+  if (!isTauriRuntime()) {
+    if (action === 'play_pause') {
+      MOCK_MEDIA_STATE = { ...MOCK_MEDIA_STATE, is_playing: !MOCK_MEDIA_STATE.is_playing };
+    }
+    return;
+  }
+  return invoke('media_control', { action });
 }
 
 export async function setSystemVolume(percent: number): Promise<void> {

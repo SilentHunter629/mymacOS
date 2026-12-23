@@ -13,8 +13,8 @@ use tauri::{
 };
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
 use win_shell::{
-    ActiveAppTarget, HardwareProfile, InstalledApp, RunningWindow, StoreActionResult, StoreApp,
-    WifiActionResult, WifiStatus, WindowsNotification,
+    ActiveAppTarget, HardwareProfile, InstalledApp, NowPlayingMedia, RunningWindow,
+    StoreActionResult, StoreApp, WifiActionResult, WifiStatus, WindowsNotification,
 };
 
 fn default_browser_name() -> String {
@@ -614,6 +614,7 @@ fn is_shell_chrome_label(label: &str) -> bool {
             | "shell-menu"
             | "app-menu"
             | "wifi-menu"
+            | "app-fan"
             | "widgets"
             | "control-center"
             | "notification-center"
@@ -1056,7 +1057,7 @@ fn evaluate_should_minimize_dock(app: &AppHandle, state: &AppState) -> bool {
                     }
                 }
                 match matched_label.as_deref() {
-                    Some("widgets") | Some("dock") | Some("dock-pill") => false,
+                    Some("widgets") | Some("dock") | Some("dock-pill") | Some("app-fan") => false,
                     Some("menubar")
                     | Some("shell-menu")
                     | Some("app-menu")
@@ -1249,12 +1250,21 @@ fn position_shell_windows(app: &AppHandle, state: &AppState) {
 
     if let Some(cc) = app.get_webview_window("control-center") {
         let cc_w = 356.0;
-        let cc_h = 424.0;
+        let cc_h = (logical_h - bar_h_logical - 24.0).clamp(480.0, 580.0);
         let _ = cc.set_size(LogicalSize::new(cc_w, cc_h));
         let _ = cc.set_position(LogicalPosition::new(
             (mon_x as f64 / scale) + (logical_w - cc_w - 8.0).max(0.0),
             (mon_y as f64 / scale) + bar_h_logical + 6.0,
         ));
+    }
+
+    if let Some(fan) = app.get_webview_window("app-fan") {
+        let fan_w = 600.0_f64.min((logical_w - 24.0).max(380.0));
+        let fan_h = (logical_h - bar_h_logical - 116.0).clamp(440.0, 620.0);
+        let fan_x = (mon_x as f64 / scale) + ((logical_w - fan_w) / 2.0).max(12.0);
+        let fan_y = (mon_y as f64 / scale) + (logical_h - fan_h - 92.0).max(bar_h_logical + 8.0);
+        let _ = fan.set_size(LogicalSize::new(fan_w, fan_h));
+        let _ = fan.set_position(LogicalPosition::new(fan_x, fan_y));
     }
 
     if let Some(spot) = app.get_webview_window("spotlight") {
@@ -1525,10 +1535,21 @@ fn toggle_window_by_label(app: &AppHandle, label: &str) {
         let visible = win.is_visible().unwrap_or(false);
         if visible {
             let _ = win.hide();
+            if label == "app-fan" {
+                if let Some(dock) = app.get_webview_window("dock") {
+                    let _ = dock.emit("app-fan-state", false);
+                }
+            }
         } else {
             let _ = win.unminimize();
             let _ = win.show();
             let _ = win.set_focus();
+            if label == "app-fan" {
+                let _ = win.emit("app-fan-opened", true);
+                if let Some(dock) = app.get_webview_window("dock") {
+                    let _ = dock.emit("app-fan-state", true);
+                }
+            }
         }
     }
 }
@@ -1707,8 +1728,22 @@ fn launch_app(target: String) {
 }
 
 #[tauri::command]
-fn list_installed_apps() -> Vec<InstalledApp> {
-    win_shell::scan_start_menu_apps()
+async fn list_installed_apps() -> Vec<InstalledApp> {
+    tauri::async_runtime::spawn_blocking(win_shell::scan_start_menu_apps)
+        .await
+        .unwrap_or_default()
+}
+
+#[tauri::command]
+async fn get_now_playing_media() -> NowPlayingMedia {
+    tauri::async_runtime::spawn_blocking(win_shell::get_now_playing_media)
+        .await
+        .unwrap_or_default()
+}
+
+#[tauri::command]
+fn media_control(action: String) {
+    win_shell::send_media_control(&action);
 }
 
 #[tauri::command]
@@ -1802,8 +1837,14 @@ async fn toggle_shell_window(app: AppHandle, label: String) -> Result<(), String
 }
 
 #[tauri::command]
-fn hide_current_window(window: tauri::WebviewWindow) {
+fn hide_current_window(app: AppHandle, window: tauri::WebviewWindow) {
+    let is_fan = window.label() == "app-fan";
     let _ = window.hide();
+    if is_fan {
+        if let Some(dock) = app.get_webview_window("dock") {
+            let _ = dock.emit("app-fan-state", false);
+        }
+    }
 }
 
 #[tauri::command]
@@ -2532,6 +2573,7 @@ pub fn run() {
                                     "shell-menu",
                                     "app-menu",
                                     "wifi-menu",
+                                    "app-fan",
                                     "control-center",
                                     "notification-center",
                                     "spotlight",
@@ -2710,20 +2752,28 @@ pub fn run() {
                 }
             });
 
-            // Auto-hide Shell Menu, Active App Menu, Wi-Fi Menu, Control Center, Notification Center & Spotlight when they lose focus
+            // Auto-hide Shell Menu, Active App Menu, Wi-Fi Menu, Applications Fan, Control Center, Notification Center & Spotlight when they lose focus
             for label in [
                 "shell-menu",
                 "app-menu",
                 "wifi-menu",
+                "app-fan",
                 "control-center",
                 "notification-center",
                 "spotlight",
             ] {
                 if let Some(win) = app.get_webview_window(label) {
                     let win_clone = win.clone();
+                    let app_clone = handle.clone();
+                    let is_fan = label == "app-fan";
                     win.on_window_event(move |event| {
                         if let tauri::WindowEvent::Focused(false) = event {
                             let _ = win_clone.hide();
+                            if is_fan {
+                                if let Some(dock) = app_clone.get_webview_window("dock") {
+                                    let _ = dock.emit("app-fan-state", false);
+                                }
+                            }
                         }
                     });
                 }
@@ -2868,6 +2918,8 @@ pub fn run() {
             set_dock_menu_open,
             launch_app,
             list_installed_apps,
+            get_now_playing_media,
+            media_control,
             set_system_volume,
             set_system_brightness,
             set_windows_taskbar_hidden,

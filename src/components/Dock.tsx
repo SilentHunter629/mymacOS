@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { listen } from '@tauri-apps/api/event';
 import { ExternalLink, LogOut, OctagonX, RotateCcw } from 'lucide-react';
 import {
+  AppStackIcon,
   AppStoreIcon,
   BrowserBrandIcon,
   FilesPrismIcon,
@@ -38,6 +39,7 @@ const DOCK_ORDER_STORAGE_KEY = 'mymacos.dock.order.v1';
 
 const DEFAULT_PINNED_ORDER = [
   'files',
+  'app-fan',
   'mission-control',
   'launchpad',
   'messages',
@@ -89,6 +91,7 @@ interface DockItem {
 }
 
 interface DockProps {
+  onOpenAppFan?: () => void;
   onOpenMessages?: () => void;
   onOpenSpotlight?: () => void;
   onOpenSettings?: () => void;
@@ -105,6 +108,7 @@ const BROWSER_META: Record<DefaultBrowser, { label: string; exe: string; proc: s
 };
 
 export const Dock: React.FC<DockProps> = ({
+  onOpenAppFan,
   onOpenMessages,
   onOpenSpotlight,
   onOpenSettings,
@@ -119,6 +123,7 @@ export const Dock: React.FC<DockProps> = ({
   const [browser, setBrowser] = useState<DefaultBrowser>(defaultBrowser ?? 'edge');
   const [liveMsgBadge, setLiveMsgBadge] = useState<number>(0);
   const [nativeMinimized, setNativeMinimized] = useState<boolean>(false);
+  const [appFanOpen, setAppFanOpen] = useState<boolean>(false);
   const [pinnedOrder, setPinnedOrder] = useState<string[]>(() => loadPinnedOrder());
   const pinnedOrderRef = useRef<string[]>(pinnedOrder);
   pinnedOrderRef.current = pinnedOrder;
@@ -171,7 +176,8 @@ export const Dock: React.FC<DockProps> = ({
   useEffect(() => {
     if (!isTauriRuntime()) return;
     let active = true;
-    let unlisten: (() => void) | null = null;
+    let unlistenDock: (() => void) | null = null;
+    let unlistenFan: (() => void) | null = null;
 
     getDockVisible()
       .then((visible) => {
@@ -186,7 +192,21 @@ export const Dock: React.FC<DockProps> = ({
     })
       .then((fn) => {
         if (active) {
-          unlisten = fn;
+          unlistenDock = fn;
+        } else {
+          fn();
+        }
+      })
+      .catch(() => {});
+
+    listen<boolean>('app-fan-state', (event) => {
+      if (active) {
+        setAppFanOpen(Boolean(event.payload));
+      }
+    })
+      .then((fn) => {
+        if (active) {
+          unlistenFan = fn;
         } else {
           fn();
         }
@@ -195,7 +215,8 @@ export const Dock: React.FC<DockProps> = ({
 
     return () => {
       active = false;
-      if (unlisten) unlisten();
+      if (unlistenDock) unlistenDock();
+      if (unlistenFan) unlistenFan();
     };
   }, []);
 
@@ -277,9 +298,11 @@ export const Dock: React.FC<DockProps> = ({
     setBouncingId(id);
     setTimeout(() => setBouncingId((prev) => (prev === id ? null : prev)), 700);
     fn();
-    window.setTimeout(() => {
-      void peekDock(false);
-    }, 220);
+    if (id !== 'app-fan') {
+      window.setTimeout(() => {
+        void peekDock(false);
+      }, 220);
+    }
   };
 
   const findRunningWindow = (needle: string) =>
@@ -309,6 +332,16 @@ export const Dock: React.FC<DockProps> = ({
         processName: filesWin?.process_name || 'explorer.exe',
         canForceStop: false,
         onClick: () => (filesWin ? focusWindow(filesWin.hwnd) : runSystemAction('explorer')),
+      },
+      'app-fan': {
+        id: 'app-fan',
+        label: 'Applications',
+        icon: <AppStackIcon className="w-full h-full" />,
+        running: appFanOpen,
+        draggable: true,
+        internalWindow: 'app-fan',
+        canForceStop: false,
+        onClick: () => (onOpenAppFan ? onOpenAppFan() : toggleShellWindow('app-fan')),
       },
       'mission-control': {
         id: 'mission-control',
@@ -390,7 +423,17 @@ export const Dock: React.FC<DockProps> = ({
         onClick: () => (onOpenSettings ? onOpenSettings() : toggleShellWindow('settings')),
       },
     };
-  }, [activeBrowser, browser, effectiveUnread, runningWindows, onOpenMessages, onOpenSettings, onOpenSpotlight]);
+  }, [
+    activeBrowser,
+    appFanOpen,
+    browser,
+    effectiveUnread,
+    runningWindows,
+    onOpenAppFan,
+    onOpenMessages,
+    onOpenSettings,
+    onOpenSpotlight,
+  ]);
 
   const pinnedItems: DockItem[] = useMemo(
     () => pinnedOrder.map((id) => pinnedItemsById[id]).filter(Boolean),

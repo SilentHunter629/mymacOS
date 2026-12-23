@@ -400,6 +400,20 @@ pub struct InstalledApp {
     pub name: String,
     pub path: String,
     pub category: String,
+    pub icon_data_url: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct NowPlayingMedia {
+    pub has_session: bool,
+    pub title: String,
+    pub artist: String,
+    pub album: String,
+    pub source_app: String,
+    pub source_id: String,
+    pub source_accent: String,
+    pub is_playing: bool,
+    pub thumbnail_data_url: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -463,8 +477,8 @@ mod platform {
     use super::{
         build_device_names, clean_cpu_names, pick_primary_gpu, seed_hardware_profile,
         ActiveAppTarget, ForegroundSurface, GpuTelemetry, HardwareProfile, InstalledApp,
-        RunningWindow, StoreActionResult, StoreApp, WifiActionResult, WifiNetwork, WifiStatus,
-        WindowsNotification,
+        NowPlayingMedia, RunningWindow, StoreActionResult, StoreApp, WifiActionResult, WifiNetwork,
+        WifiStatus, WindowsNotification,
     };
     use std::collections::HashMap;
     use std::ffi::{CStr, CString, OsStr};
@@ -474,6 +488,7 @@ mod platform {
     use std::path::Path;
     use std::process::Command;
     use std::sync::{Mutex, OnceLock};
+    use std::time::{Duration, Instant};
     use windows_sys::Win32::Foundation::{
         CloseHandle, FreeLibrary, BOOL, HWND, INVALID_HANDLE_VALUE, LPARAM, POINT, RECT,
     };
@@ -498,12 +513,12 @@ mod platform {
         PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_TERMINATE,
     };
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-        SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, VK_LWIN, VK_N,
-        VK_TAB,
+        SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, VK_LWIN,
+        VK_MEDIA_NEXT_TRACK, VK_MEDIA_PLAY_PAUSE, VK_MEDIA_PREV_TRACK, VK_N, VK_TAB,
     };
     use windows_sys::Win32::UI::Shell::{
-        ExtractIconExW, SHAppBarMessage, ABE_TOP, ABM_NEW, ABM_QUERYPOS, ABM_REMOVE, ABM_SETPOS,
-        APPBARDATA,
+        ExtractIconExW, SHAppBarMessage, SHGetFileInfoW, ABE_TOP, ABM_NEW, ABM_QUERYPOS,
+        ABM_REMOVE, ABM_SETPOS, APPBARDATA, SHFILEINFOW, SHGFI_ICON, SHGFI_LARGEICON,
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         DestroyIcon, EnumWindows, FindWindowW, GetClassNameW, GetClientRect, GetCursorPos,
@@ -517,6 +532,8 @@ mod platform {
 
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
     static ICON_CACHE: OnceLock<Mutex<HashMap<String, Option<String>>>> = OnceLock::new();
+    static START_MENU_CACHE: OnceLock<Mutex<Option<(Instant, Vec<InstalledApp>)>>> =
+        OnceLock::new();
 
     fn wide(s: &str) -> Vec<u16> {
         OsStr::new(s).encode_wide().chain(std::iter::once(0)).collect()
@@ -610,6 +627,63 @@ mod platform {
         format!("data:image/png;base64,{}", base64_encode(&png))
     }
 
+    unsafe fn hicon_to_png_data_url(hicon: HICON) -> Option<String> {
+        if hicon.is_null() {
+            return None;
+        }
+        let mut info: ICONINFO = std::mem::zeroed();
+        let mut result = None;
+        if GetIconInfo(hicon, &mut info) != 0 {
+            let hdc = CreateCompatibleDC(std::ptr::null_mut());
+            if !hdc.is_null() && !info.hbmColor.is_null() {
+                let size: i32 = 32;
+                let mut bmi: BITMAPINFO = std::mem::zeroed();
+                bmi.bmiHeader.biSize = std::mem::size_of::<BITMAPINFOHEADER>() as u32;
+                bmi.bmiHeader.biWidth = size;
+                bmi.bmiHeader.biHeight = -size; // top-down DIB
+                bmi.bmiHeader.biPlanes = 1;
+                bmi.bmiHeader.biBitCount = 32;
+                bmi.bmiHeader.biCompression = BI_RGB;
+
+                let mut bgra = vec![0u8; (size * size * 4) as usize];
+                let lines = GetDIBits(
+                    hdc,
+                    info.hbmColor,
+                    0,
+                    size as u32,
+                    bgra.as_mut_ptr() as *mut core::ffi::c_void,
+                    &mut bmi,
+                    DIB_RGB_COLORS,
+                );
+                if lines > 0 {
+                    let mut has_alpha = false;
+                    for px in bgra.chunks_exact_mut(4) {
+                        px.swap(0, 2); // BGRA -> RGBA
+                        if px[3] != 0 {
+                            has_alpha = true;
+                        }
+                    }
+                    if !has_alpha {
+                        for px in bgra.chunks_exact_mut(4) {
+                            px[3] = 255;
+                        }
+                    }
+                    result = Some(encode_rgba_png_data_url(size as u32, size as u32, &bgra));
+                }
+            }
+            if !hdc.is_null() {
+                DeleteDC(hdc);
+            }
+            if !info.hbmColor.is_null() {
+                DeleteObject(info.hbmColor);
+            }
+            if !info.hbmMask.is_null() {
+                DeleteObject(info.hbmMask);
+            }
+        }
+        result
+    }
+
     /// Extracts the real 32x32 Windows executable icon as an inline PNG data URL (cached per exe path).
     pub fn extract_exe_icon_data_url(exe_path: &str) -> Option<String> {
         if exe_path.is_empty() {
@@ -634,63 +708,51 @@ mod platform {
             if count == 0 || large_icon.is_null() {
                 None
             } else {
-                let mut info: ICONINFO = std::mem::zeroed();
-                let mut result = None;
-                if GetIconInfo(large_icon, &mut info) != 0 {
-                    let hdc = CreateCompatibleDC(std::ptr::null_mut());
-                    if !hdc.is_null() && !info.hbmColor.is_null() {
-                        let size: i32 = 32;
-                        let mut bmi: BITMAPINFO = std::mem::zeroed();
-                        bmi.bmiHeader.biSize = std::mem::size_of::<BITMAPINFOHEADER>() as u32;
-                        bmi.bmiHeader.biWidth = size;
-                        bmi.bmiHeader.biHeight = -size; // top-down DIB
-                        bmi.bmiHeader.biPlanes = 1;
-                        bmi.bmiHeader.biBitCount = 32;
-                        bmi.bmiHeader.biCompression = BI_RGB;
-
-                        let mut bgra = vec![0u8; (size * size * 4) as usize];
-                        let lines = GetDIBits(
-                            hdc,
-                            info.hbmColor,
-                            0,
-                            size as u32,
-                            bgra.as_mut_ptr() as *mut core::ffi::c_void,
-                            &mut bmi,
-                            DIB_RGB_COLORS,
-                        );
-                        if lines > 0 {
-                            let mut has_alpha = false;
-                            for px in bgra.chunks_exact_mut(4) {
-                                px.swap(0, 2); // BGRA -> RGBA
-                                if px[3] != 0 {
-                                    has_alpha = true;
-                                }
-                            }
-                            if !has_alpha {
-                                for px in bgra.chunks_exact_mut(4) {
-                                    px[3] = 255;
-                                }
-                            }
-                            result = Some(encode_rgba_png_data_url(size as u32, size as u32, &bgra));
-                        }
-                    }
-                    if !hdc.is_null() {
-                        DeleteDC(hdc);
-                    }
-                    if !info.hbmColor.is_null() {
-                        DeleteObject(info.hbmColor);
-                    }
-                    if !info.hbmMask.is_null() {
-                        DeleteObject(info.hbmMask);
-                    }
-                }
+                let res = hicon_to_png_data_url(large_icon);
                 DestroyIcon(large_icon);
-                result
+                res
             }
         };
 
         if let Ok(mut guard) = cache.lock() {
             guard.insert(exe_path.to_string(), extracted.clone());
+        }
+        extracted
+    }
+
+    /// Extracts a 32x32 icon for any file or .lnk shortcut via SHGetFileInfoW (cached per path).
+    pub fn extract_file_icon_data_url(file_path: &str) -> Option<String> {
+        if file_path.is_empty() {
+            return None;
+        }
+        let cache = ICON_CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+        if let Ok(guard) = cache.lock() {
+            if let Some(cached) = guard.get(file_path) {
+                return cached.clone();
+            }
+        }
+
+        let extracted = unsafe {
+            let mut sfi: SHFILEINFOW = std::mem::zeroed();
+            let ok = SHGetFileInfoW(
+                wide(file_path).as_ptr(),
+                0,
+                &mut sfi,
+                std::mem::size_of::<SHFILEINFOW>() as u32,
+                SHGFI_ICON | SHGFI_LARGEICON,
+            );
+            if ok != 0 && !sfi.hIcon.is_null() {
+                let res = hicon_to_png_data_url(sfi.hIcon);
+                DestroyIcon(sfi.hIcon);
+                res
+            } else {
+                None
+            }
+        }
+        .or_else(|| extract_exe_icon_data_url(file_path));
+
+        if let Ok(mut guard) = cache.lock() {
+            guard.insert(file_path.to_string(), extracted.clone());
         }
         extracted
     }
@@ -1836,7 +1898,162 @@ mod platform {
         }
     }
 
-    fn collect_shortcuts(dir: &Path, out: &mut Vec<InstalledApp>, depth: u8) {
+    fn classify_app_category(name: &str, parent_folder: &str) -> String {
+        let n = name.to_lowercase();
+        let f = parent_folder.to_lowercase();
+        let combined = format!("{n} {f}");
+
+        if combined.contains("edge")
+            || combined.contains("chrome")
+            || combined.contains("firefox")
+            || combined.contains("brave")
+            || combined.contains("opera")
+            || combined.contains("vivaldi")
+            || combined.contains("arc ")
+            || n == "arc"
+            || combined.contains("browser")
+        {
+            return "Browsers".into();
+        }
+        if combined.contains("discord")
+            || combined.contains("slack")
+            || combined.contains("teams")
+            || combined.contains("zoom")
+            || combined.contains("whatsapp")
+            || combined.contains("phone link")
+            || combined.contains("outlook")
+            || combined.contains("mail")
+            || combined.contains("skype")
+            || combined.contains("telegram")
+            || combined.contains("signal")
+            || combined.contains("messages")
+            || combined.contains("messenger")
+        {
+            return "Communication".into();
+        }
+        if combined.contains("steam")
+            || combined.contains("epic games")
+            || combined.contains("xbox")
+            || combined.contains("battle.net")
+            || combined.contains("riot")
+            || combined.contains("ubisoft")
+            || combined.contains("ea app")
+            || combined.contains("gog galaxy")
+            || combined.contains("minecraft")
+            || combined.contains("roblox")
+            || combined.contains("geforce")
+            || combined.contains("nvidia app")
+            || combined.contains("razer")
+            || combined.contains("logitech g")
+            || combined.contains("steelseries")
+            || combined.contains("game")
+        {
+            return "Games".into();
+        }
+        if combined.contains("photoshop")
+            || combined.contains("illustrator")
+            || combined.contains("premiere")
+            || combined.contains("after effects")
+            || combined.contains("lightroom")
+            || combined.contains("adobe")
+            || combined.contains("blender")
+            || combined.contains("figma")
+            || combined.contains("gimp")
+            || combined.contains("canva")
+            || combined.contains("obs")
+            || combined.contains("davinci")
+            || combined.contains("audacity")
+            || combined.contains("clipchamp")
+            || combined.contains("paint")
+            || combined.contains("snipping")
+            || combined.contains("krita")
+            || combined.contains("inkscape")
+        {
+            return "Creative".into();
+        }
+        if combined.contains("visual studio")
+            || combined.contains("vs code")
+            || combined.contains("cursor")
+            || combined.contains("jetbrains")
+            || combined.contains("pycharm")
+            || combined.contains("intellij")
+            || combined.contains("webstorm")
+            || combined.contains("android studio")
+            || combined.contains("git")
+            || combined.contains("terminal")
+            || combined.contains("powershell")
+            || combined.contains("command prompt")
+            || combined.contains("docker")
+            || combined.contains("python")
+            || combined.contains("node")
+            || combined.contains("postman")
+            || combined.contains("wsl")
+            || combined.contains("ubuntu")
+            || combined.contains("developer")
+            || combined.contains("sdk")
+        {
+            return "Developer".into();
+        }
+        if combined.contains("spotify")
+            || combined.contains("apple music")
+            || combined.contains("itunes")
+            || combined.contains("vlc")
+            || combined.contains("media player")
+            || combined.contains("music")
+            || combined.contains("netflix")
+            || combined.contains("prime video")
+            || combined.contains("hulu")
+            || combined.contains("disney")
+            || combined.contains("photos")
+            || combined.contains("camera")
+            || combined.contains("sound recorder")
+            || combined.contains("dolby")
+            || combined.contains("tidal")
+            || combined.contains("youtube")
+        {
+            return "Media".into();
+        }
+        if combined.contains("word")
+            || combined.contains("excel")
+            || combined.contains("powerpoint")
+            || combined.contains("onenote")
+            || combined.contains("office")
+            || combined.contains("microsoft 365")
+            || combined.contains("notion")
+            || combined.contains("obsidian")
+            || combined.contains("acrobat")
+            || combined.contains("pdf")
+            || combined.contains("notepad")
+            || combined.contains("calendar")
+            || combined.contains("clock")
+            || combined.contains("calculator")
+            || combined.contains("todo")
+            || combined.contains("libreoffice")
+            || combined.contains("sticky notes")
+        {
+            return "Productivity".into();
+        }
+        if combined.contains("explorer")
+            || combined.contains("task manager")
+            || combined.contains("settings")
+            || combined.contains("control panel")
+            || combined.contains("lenovo")
+            || combined.contains("nvidia control")
+            || combined.contains("device manager")
+            || combined.contains("disk")
+            || combined.contains("registry")
+            || combined.contains("security")
+            || combined.contains("defender")
+            || combined.contains("administrative")
+            || combined.contains("windows tools")
+            || combined.contains("system")
+        {
+            return "System".into();
+        }
+        "Utilities".into()
+    }
+
+    fn collect_shortcuts(dir: &Path, parent_folder: &str, out: &mut Vec<InstalledApp>, depth: u8) {
         if depth > 3 {
             return;
         }
@@ -1846,7 +2063,11 @@ mod platform {
         for entry in entries.flatten() {
             let path = entry.path();
             if path.is_dir() {
-                collect_shortcuts(&path, out, depth + 1);
+                let folder_name = path
+                    .file_name()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or(parent_folder);
+                collect_shortcuts(&path, folder_name, out, depth + 1);
             } else if path
                 .extension()
                 .and_then(|e| e.to_str())
@@ -1854,11 +2075,21 @@ mod platform {
                 .unwrap_or(false)
             {
                 if let Some(stem) = path.file_stem().and_then(|s| s.to_str()) {
-                    if !stem.to_lowercase().contains("uninstall") {
+                    let lower = stem.to_lowercase();
+                    if !lower.contains("uninstall")
+                        && !lower.contains("readme")
+                        && !lower.contains("help")
+                        && !lower.contains("documentation")
+                        && !lower.contains("release notes")
+                    {
+                        let path_str = path.to_string_lossy().to_string();
+                        let category = classify_app_category(stem, parent_folder);
+                        let icon_data_url = extract_file_icon_data_url(&path_str);
                         out.push(InstalledApp {
                             name: stem.to_string(),
-                            path: path.to_string_lossy().to_string(),
-                            category: "Installed App".to_string(),
+                            path: path_str,
+                            category,
+                            icon_data_url,
                         });
                     }
                 }
@@ -1867,46 +2098,320 @@ mod platform {
     }
 
     pub fn scan_start_menu_apps() -> Vec<InstalledApp> {
+        let cache = START_MENU_CACHE.get_or_init(|| Mutex::new(None));
+        if let Ok(guard) = cache.lock() {
+            if let Some((ts, cached)) = guard.as_ref() {
+                if ts.elapsed() < Duration::from_secs(45) {
+                    return cached.clone();
+                }
+            }
+        }
+
         let mut apps = vec![
             InstalledApp {
-                name: "File Explorer (Finder)".into(),
+                name: "File Explorer".into(),
                 path: "explorer.exe".into(),
                 category: "System".into(),
+                icon_data_url: extract_file_icon_data_url("C:\\Windows\\explorer.exe"),
             },
             InstalledApp {
                 name: "Windows Terminal".into(),
                 path: "wt.exe".into(),
                 category: "Developer".into(),
-            },
-            InstalledApp {
-                name: "Phone Link (SMS / iPhone / Android)".into(),
-                path: "ms-phone:".into(),
-                category: "Messaging".into(),
+                icon_data_url: None,
             },
             InstalledApp {
                 name: "Task Manager".into(),
                 path: "taskmgr.exe".into(),
                 category: "System".into(),
+                icon_data_url: extract_file_icon_data_url("C:\\Windows\\System32\\Taskmgr.exe"),
             },
             InstalledApp {
                 name: "Windows Settings".into(),
                 path: "ms-settings:".into(),
                 category: "System".into(),
+                icon_data_url: None,
+            },
+            InstalledApp {
+                name: "Calculator".into(),
+                path: "calc.exe".into(),
+                category: "Productivity".into(),
+                icon_data_url: extract_file_icon_data_url("C:\\Windows\\System32\\calc.exe"),
+            },
+            InstalledApp {
+                name: "Notepad".into(),
+                path: "notepad.exe".into(),
+                category: "Productivity".into(),
+                icon_data_url: extract_file_icon_data_url("C:\\Windows\\System32\\notepad.exe"),
+            },
+            InstalledApp {
+                name: "Paint".into(),
+                path: "mspaint.exe".into(),
+                category: "Creative".into(),
+                icon_data_url: extract_file_icon_data_url("C:\\Windows\\System32\\mspaint.exe"),
+            },
+            InstalledApp {
+                name: "Snipping Tool".into(),
+                path: "ms-screenclip:".into(),
+                category: "Creative".into(),
+                icon_data_url: None,
+            },
+            InstalledApp {
+                name: "Microsoft Store".into(),
+                path: "ms-windows-store:".into(),
+                category: "System".into(),
+                icon_data_url: None,
             },
         ];
 
         if let Ok(program_data) = std::env::var("ProgramData") {
             let p = Path::new(&program_data).join("Microsoft\\Windows\\Start Menu\\Programs");
-            collect_shortcuts(&p, &mut apps, 0);
+            collect_shortcuts(&p, "", &mut apps, 0);
         }
         if let Ok(app_data) = std::env::var("APPDATA") {
             let p = Path::new(&app_data).join("Microsoft\\Windows\\Start Menu\\Programs");
-            collect_shortcuts(&p, &mut apps, 0);
+            collect_shortcuts(&p, "", &mut apps, 0);
         }
 
         apps.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
         apps.dedup_by(|a, b| a.name.eq_ignore_ascii_case(&b.name));
+
+        if let Ok(mut guard) = cache.lock() {
+            *guard = Some((Instant::now(), apps.clone()));
+        }
         apps
+    }
+
+    fn friendly_media_source(aumid: &str) -> (String, String) {
+        let lower = aumid.to_lowercase();
+        if lower.contains("spotify") {
+            return ("Spotify".into(), "#1db954".into());
+        }
+        if lower.contains("applemusic") || lower.contains("apple music") || lower.contains("itunes") {
+            return ("Apple Music".into(), "#fa233b".into());
+        }
+        if lower.contains("msedge") || lower.contains("edge") {
+            return ("Microsoft Edge".into(), "#0a84ff".into());
+        }
+        if lower.contains("chrome") {
+            return ("Google Chrome".into(), "#4285f4".into());
+        }
+        if lower.contains("firefox") {
+            return ("Firefox".into(), "#ff7139".into());
+        }
+        if lower.contains("brave") {
+            return ("Brave".into(), "#fb542b".into());
+        }
+        if lower.contains("opera") {
+            return ("Opera".into(), "#ff1b2d".into());
+        }
+        if lower.contains("zunemusic") || lower.contains("mediaplayer") {
+            return ("Media Player".into(), "#0a84ff".into());
+        }
+        if lower.contains("vlc") {
+            return ("VLC".into(), "#ff8800".into());
+        }
+        if lower.contains("tidal") {
+            return ("TIDAL".into(), "#38bdf8".into());
+        }
+        if lower.contains("soundcloud") {
+            return ("SoundCloud".into(), "#ff5500".into());
+        }
+        if lower.contains("amazon") {
+            return ("Amazon Music".into(), "#00a8e1".into());
+        }
+        if lower.contains("youtube") {
+            return ("YouTube Music".into(), "#ff0033".into());
+        }
+        if lower.contains("discord") {
+            return ("Discord".into(), "#5865f2".into());
+        }
+        // Fallback: clean executable / package prefix
+        let clean = aumid
+            .split('!')
+            .next()
+            .unwrap_or(aumid)
+            .split('_')
+            .next()
+            .unwrap_or(aumid)
+            .rsplit(['\\', '/', '.'])
+            .find(|seg| !seg.is_empty() && !seg.eq_ignore_ascii_case("exe"))
+            .unwrap_or("Media");
+        (clean.to_string(), "#0a84ff".into())
+    }
+
+    /// Queries Windows 11 GlobalSystemMediaTransportControls (SMTC) for the live Now Playing track,
+    /// source app (Spotify, Apple Music, Edge, Chrome, etc.), playback state, and album artwork.
+    pub fn get_now_playing_media() -> NowPlayingMedia {
+        let script = r#"
+$ErrorActionPreference = 'SilentlyContinue'
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+Add-Type -AssemblyName System.Runtime.WindowsRuntime
+$asTaskGeneric = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object {
+  $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1'
+})[0]
+function AwaitWinRT($op, $resultType) {
+  $task = $asTaskGeneric.MakeGenericMethod($resultType).Invoke($null, @($op))
+  if ($task.Wait(1400)) { return $task.Result }
+  return $null
+}
+$mgrType = [Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager,Windows.Media.Control,ContentType=WindowsRuntime]
+$propsType = [Windows.Media.Control.GlobalSystemMediaTransportControlsSessionMediaProperties,Windows.Media.Control,ContentType=WindowsRuntime]
+$streamType = [Windows.Storage.Streams.IRandomAccessStreamWithContentType,Windows.Storage.Streams,ContentType=WindowsRuntime]
+$mgr = AwaitWinRT ($mgrType::RequestAsync()) $mgrType
+if ($null -eq $mgr) { Write-Output '{}'; exit 0 }
+$session = $mgr.GetCurrentSession()
+if ($null -eq $session) {
+  $sessions = $mgr.GetSessions()
+  foreach ($s in $sessions) {
+    $pb = $s.GetPlaybackInfo()
+    if ($pb -and [int]$pb.PlaybackStatus -eq 4) { $session = $s; break }
+    if ($null -eq $session) { $session = $s }
+  }
+}
+if ($null -eq $session) { Write-Output '{}'; exit 0 }
+$props = AwaitWinRT ($session.TryGetMediaPropertiesAsync()) $propsType
+$pbInfo = $session.GetPlaybackInfo()
+$status = if ($pbInfo) { [int]$pbInfo.PlaybackStatus } else { 0 }
+$title = if ($props -and $props.Title) { [string]$props.Title } else { '' }
+$artist = if ($props -and $props.Artist) { [string]$props.Artist } else { '' }
+$album = if ($props -and $props.AlbumTitle) { [string]$props.AlbumTitle } else { '' }
+$src = [string]$session.SourceAppUserModelId
+$thumbUrl = $null
+if ($props -and $props.Thumbnail) {
+  try {
+    $st = AwaitWinRT ($props.Thumbnail.OpenReadAsync()) $streamType
+    if ($st -and $st.Size -gt 0 -and $st.Size -lt 320000) {
+      $len = [uint32]$st.Size
+      $reader = New-Object Windows.Storage.Streams.DataReader($st.GetInputStreamAt(0))
+      $loadOp = $reader.LoadAsync($len)
+      $null = AwaitWinRT $loadOp ([uint32])
+      $bytes = New-Object byte[] $len
+      $reader.ReadBytes($bytes)
+      $mime = if ($bytes.Length -ge 4 -and $bytes[0] -eq 0x89 -and $bytes[1] -eq 0x50) { 'image/png' } else { 'image/jpeg' }
+      $thumbUrl = 'data:' + $mime + ';base64,' + [Convert]::ToBase64String($bytes)
+      $reader.Dispose()
+      $st.Dispose()
+    }
+  } catch {}
+}
+$obj = [PSCustomObject]@{
+  has_session = ($title.Length -gt 0 -or $src.Length -gt 0)
+  title = $title
+  artist = $artist
+  album = $album
+  source_id = $src
+  is_playing = ($status -eq 4)
+  thumbnail_data_url = $thumbUrl
+}
+$obj | ConvertTo-Json -Compress
+"#;
+
+        let Ok(out) = Command::new("powershell")
+            .args(["-NoProfile", "-WindowStyle", "Hidden", "-Command", script])
+            .creation_flags(CREATE_NO_WINDOW)
+            .output()
+        else {
+            return NowPlayingMedia::default();
+        };
+        if !out.status.success() {
+            return NowPlayingMedia::default();
+        }
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        let trimmed = stdout.trim();
+        if trimmed.is_empty() || trimmed == "{}" {
+            return NowPlayingMedia::default();
+        }
+        let Ok(val) = serde_json::from_str::<serde_json::Value>(trimmed) else {
+            return NowPlayingMedia::default();
+        };
+        let has_session = val
+            .get("has_session")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false);
+        let title = val
+            .get("title")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .trim()
+            .to_string();
+        let artist = val
+            .get("artist")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .trim()
+            .to_string();
+        let album = val
+            .get("album")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .trim()
+            .to_string();
+        let source_id = val
+            .get("source_id")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .trim()
+            .to_string();
+        let is_playing = val
+            .get("is_playing")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false);
+        let thumbnail_data_url = val
+            .get("thumbnail_data_url")
+            .and_then(|v| v.as_str())
+            .filter(|s| !s.is_empty())
+            .map(|s| s.to_string());
+
+        if !has_session || (title.is_empty() && source_id.is_empty()) {
+            return NowPlayingMedia::default();
+        }
+        let (source_app, source_accent) = friendly_media_source(&source_id);
+        NowPlayingMedia {
+            has_session: true,
+            title: if title.is_empty() {
+                source_app.clone()
+            } else {
+                title
+            },
+            artist,
+            album,
+            source_app,
+            source_id,
+            source_accent,
+            is_playing,
+            thumbnail_data_url,
+        }
+    }
+
+    /// Sends native Windows media transport keys (previous, play_pause, next) with <1ms latency.
+    pub fn send_media_control(action: &str) {
+        let vk = match action {
+            "previous" | "prev" | "back" => VK_MEDIA_PREV_TRACK,
+            "next" | "skip" => VK_MEDIA_NEXT_TRACK,
+            "play_pause" | "toggle" => VK_MEDIA_PLAY_PAUSE,
+            _ => return,
+        };
+        unsafe {
+            let make_key = |code: u16, flags: u32| INPUT {
+                r#type: INPUT_KEYBOARD,
+                Anonymous: INPUT_0 {
+                    ki: KEYBDINPUT {
+                        wVk: code,
+                        wScan: 0,
+                        dwFlags: flags,
+                        time: 0,
+                        dwExtraInfo: 0,
+                    },
+                },
+            };
+            let inputs = [make_key(vk, 0), make_key(vk, KEYEVENTF_KEYUP)];
+            SendInput(
+                inputs.len() as u32,
+                inputs.as_ptr(),
+                std::mem::size_of::<INPUT>() as i32,
+            );
+        }
     }
 
     fn parse_winget_table(stdout: &str, default_source: &str) -> Vec<StoreApp> {
@@ -3242,8 +3747,8 @@ $fam = if ($cs -and $cs.SystemFamily) { $cs.SystemFamily } elseif ($bios) { $bio
 mod platform {
     use super::{
         seed_hardware_profile, ActiveAppTarget, ForegroundSurface, GpuTelemetry, HardwareProfile,
-        InstalledApp, RunningWindow, StoreActionResult, StoreApp, WifiActionResult, WifiNetwork,
-        WifiStatus, WindowsNotification,
+        InstalledApp, NowPlayingMedia, RunningWindow, StoreActionResult, StoreApp,
+        WifiActionResult, WifiNetwork, WifiStatus, WindowsNotification,
     };
 
     pub fn set_taskbar_hidden(hidden: bool) -> bool {
@@ -3328,11 +3833,16 @@ mod platform {
     pub fn execute_system_action(_action: &str) {}
     pub fn scan_start_menu_apps() -> Vec<InstalledApp> {
         vec![InstalledApp {
-            name: "File Explorer (Files)".into(),
+            name: "File Explorer".into(),
             path: "explorer.exe".into(),
             category: "System".into(),
+            icon_data_url: None,
         }]
     }
+    pub fn get_now_playing_media() -> NowPlayingMedia {
+        NowPlayingMedia::default()
+    }
+    pub fn send_media_control(_action: &str) {}
     pub fn store_search_winget(_query: &str) -> Vec<StoreApp> {
         Vec::new()
     }

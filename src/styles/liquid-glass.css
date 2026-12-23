@@ -535,3 +535,25 @@ body,
     animation: none !important;
   }
 }
+
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+@keyframes npEqPulse {
+  0%, 100% {
+    transform: scaleY(0.35);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
+.np-eq-bar {
+  transform-origin: bottom center;
+  animation: npEqPulse 0.85s ease-in-out infinite;
+}

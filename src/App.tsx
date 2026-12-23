@@ -3,6 +3,7 @@ import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
 import { MenuBar } from './components/MenuBar';
 import { Dock } from './components/Dock';
 import { DockPill } from './components/DockPill';
+import { AppFan } from './components/AppFan';
 import { MessageBanner } from './components/MessageBanner';
 import { ShellMenu } from './components/ShellMenu';
 import { ActiveAppMenu } from './components/ActiveAppMenu';
@@ -28,6 +29,7 @@ export const App: React.FC = () => {
   const [showNC, setShowNC] = useState(false);
   const [showWifi, setShowWifi] = useState(false);
   const [showSpotlight, setShowSpotlight] = useState(false);
+  const [showAppFan, setShowAppFan] = useState(false);
   const [showMessages, setShowMessages] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
 
@@ -167,6 +169,14 @@ export const App: React.FC = () => {
     );
   }
 
+  if (windowLabel === 'app-fan') {
+    return (
+      <div className={`w-full h-full ${themeClass}`}>
+        <AppFan />
+      </div>
+    );
+  }
+
   if (windowLabel === 'messages-sidebar' || windowLabel === 'messages') {
     return (
       <div className={`w-full h-full ${themeClass}`}>
@@ -302,6 +312,20 @@ export const App: React.FC = () => {
           </div>
         )}
 
+        {showAppFan && (
+          <div
+            className="absolute inset-0 z-40 flex items-end justify-center pb-1"
+            onClick={() => setShowAppFan(false)}
+          >
+            <div
+              className="w-[600px] h-[560px]"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <AppFan onClose={() => setShowAppFan(false)} />
+            </div>
+          </div>
+        )}
+
         {showSpotlight && (
           <div
             className="absolute inset-0 flex items-start justify-center pt-16 bg-black/25 z-50"
@@ -326,6 +350,7 @@ export const App: React.FC = () => {
       <div className="h-[92px] shrink-0">
         <Dock
           minimized={showMessages || showSettings}
+          onOpenAppFan={() => setShowAppFan((p) => !p)}
           onOpenMessages={() => setShowMessages(true)}
           onOpenSpotlight={() => setShowSpotlight(true)}
           onOpenSettings={() => setShowSettings(true)}

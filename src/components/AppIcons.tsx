@@ -629,3 +629,67 @@ export const GenericWindowIcon: React.FC<{ label: string; className?: string }> 
     </div>
   );
 };
+
+export const AppStackIcon: React.FC<IconProps> = ({ className = 'w-12 h-12' }) => (
+  <svg viewBox="0 0 64 64" className={className} fill="none">
+    <defs>
+      <linearGradient id="stackBase" x1="6" y1="4" x2="58" y2="62" gradientUnits="userSpaceOnUse">
+        <stop offset="0%" stopColor="#1e293b" />
+        <stop offset="52%" stopColor="#0f172a" />
+        <stop offset="100%" stopColor="#020617" />
+      </linearGradient>
+      <linearGradient id="stackCardBack" x1="16" y1="8" x2="48" y2="38" gradientUnits="userSpaceOnUse">
+        <stop offset="0%" stopColor="#c084fc" />
+        <stop offset="100%" stopColor="#7c3aed" />
+      </linearGradient>
+      <linearGradient id="stackCardMid" x1="12" y1="12" x2="46" y2="44" gradientUnits="userSpaceOnUse">
+        <stop offset="0%" stopColor="#38bdf8" />
+        <stop offset="100%" stopColor="#0284c7" />
+      </linearGradient>
+      <linearGradient id="stackFront" x1="8" y1="24" x2="56" y2="58" gradientUnits="userSpaceOnUse">
+        <stop offset="0%" stopColor="#60a5fa" stopOpacity="0.96" />
+        <stop offset="50%" stopColor="#2563eb" stopOpacity="0.96" />
+        <stop offset="100%" stopColor="#1d4ed8" stopOpacity="0.98" />
+      </linearGradient>
+      <linearGradient id="stackSheen" x1="32" y1="24" x2="32" y2="56" gradientUnits="userSpaceOnUse">
+        <stop offset="0%" stopColor="#ffffff" stopOpacity="0.34" />
+        <stop offset="45%" stopColor="#ffffff" stopOpacity="0.06" />
+        <stop offset="100%" stopColor="#ffffff" stopOpacity="0" />
+      </linearGradient>
+    </defs>
+
+    {/* Dark obsidian squircle frame */}
+    <rect x="2" y="2" width="60" height="60" rx="14" fill="url(#stackBase)" />
+
+    {/* Fanned rear app tile (curved right-upward) */}
+    <g transform="rotate(14 32 42)">
+      <rect x="21" y="9" width="24" height="24" rx="6" fill="url(#stackCardBack)" />
+      <rect x="21.5" y="9.5" width="23" height="23" rx="5.5" stroke="white" strokeOpacity="0.55" />
+    </g>
+
+    {/* Fanned middle app tile (curved slightly) */}
+    <g transform="rotate(4 32 42)">
+      <rect x="17" y="13" width="26" height="26" rx="6.5" fill="url(#stackCardMid)" />
+      <rect x="17.5" y="13.5" width="25" height="25" rx="6" stroke="white" strokeOpacity="0.6" />
+    </g>
+
+    {/* Sculpted front translucent Applications folder pocket */}
+    <path
+      d="M8 29C8 25.686 10.686 23 14 23H26.2C27.9 23 29.5 23.72 30.6 25L32.4 27C33.5 28.28 35.1 29 36.8 29H50C53.314 29 56 31.686 56 35V50C56 53.314 53.314 56 50 56H14C10.686 56 8 53.314 8 50V29Z"
+      fill="url(#stackFront)"
+    />
+    <path
+      d="M8 29C8 25.686 10.686 23 14 23H26.2C27.9 23 29.5 23.72 30.6 25L32.4 27C33.5 28.28 35.1 29 36.8 29H50C53.314 29 56 31.686 56 35V50C56 53.314 53.314 56 50 56H14C10.686 56 8 53.314 8 50V29Z"
+      fill="url(#stackSheen)"
+    />
+
+    {/* Subtle 2x2 app grid glyph embossed on the front pocket */}
+    <rect x="23" y="36" width="7.2" height="7.2" rx="2" fill="white" fillOpacity="0.92" />
+    <rect x="33.8" y="36" width="7.2" height="7.2" rx="2" fill="white" fillOpacity="0.72" />
+    <rect x="23" y="45.8" width="7.2" height="7.2" rx="2" fill="white" fillOpacity="0.72" />
+    <rect x="33.8" y="45.8" width="7.2" height="7.2" rx="2" fill="white" fillOpacity="0.92" />
+
+    {/* Outer glass rim */}
+    <rect x="2.5" y="2.5" width="59" height="59" rx="13.5" stroke="white" strokeOpacity="0.38" />
+  </svg>
+);
