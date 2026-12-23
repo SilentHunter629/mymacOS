@@ -141,7 +141,7 @@ export const MenuBar: React.FC<MenuBarProps> = ({
                 }}
                 className="w-full text-left px-2.5 py-1 rounded-[7px] hover:bg-[#0a84ff] hover:text-white transition-colors"
               >
-                System Settings...
+                mymacOS System Settings...
               </button>
               <div className="my-1 border-t border-white/15" />
               <button

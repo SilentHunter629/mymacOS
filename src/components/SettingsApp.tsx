@@ -194,7 +194,7 @@ export const SettingsApp: React.FC<SettingsAppProps> = ({ onClose, onThemeChange
                 type="button"
                 onClick={() => (onClose ? onClose() : hideCurrentWindow())}
                 className="w-3 h-3 rounded-full bg-[#ff5f57] border border-black/20 hover:brightness-110 flex items-center justify-center text-[8px] font-bold text-black/70 leading-none cursor-pointer"
-                title="Close System Settings"
+                title="Close mymacOS System Settings"
               >
                 <span className="opacity-0 group-hover/lights:opacity-100">×</span>
               </button>
@@ -202,7 +202,7 @@ export const SettingsApp: React.FC<SettingsAppProps> = ({ onClose, onThemeChange
                 type="button"
                 onClick={() => void currentWindowAction('minimize')}
                 className="w-3 h-3 rounded-full bg-[#febc2e] border border-black/20 hover:brightness-110 flex items-center justify-center text-[8px] font-bold text-black/70 leading-none cursor-pointer"
-                title="Minimize System Settings"
+                title="Minimize mymacOS System Settings"
               >
                 <span className="opacity-0 group-hover/lights:opacity-100">−</span>
               </button>
@@ -210,7 +210,7 @@ export const SettingsApp: React.FC<SettingsAppProps> = ({ onClose, onThemeChange
                 type="button"
                 onClick={() => void currentWindowAction('maximize')}
                 className="w-3 h-3 rounded-full bg-[#28c840] border border-black/20 hover:brightness-110 flex items-center justify-center text-[8px] font-bold text-black/70 leading-none cursor-pointer"
-                title="Maximize / Restore System Settings"
+                title="Maximize / Restore mymacOS System Settings"
               >
                 <span className="opacity-0 group-hover/lights:opacity-100">+</span>
               </button>

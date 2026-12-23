@@ -384,7 +384,7 @@ export const Dock: React.FC<DockProps> = ({
       },
       settings: {
         id: 'settings',
-        label: 'System Settings',
+        label: 'mymacOS System Settings',
         icon: <SettingsIcon className="w-full h-full" />,
         draggable: true,
         internalWindow: 'settings',

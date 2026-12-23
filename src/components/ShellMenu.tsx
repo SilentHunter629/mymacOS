@@ -47,7 +47,7 @@ export const ShellMenu: React.FC = () => {
           className="w-full text-left px-2.5 py-1.5 rounded-[8px] hover:bg-[#0a84ff] hover:text-white transition-colors flex items-center gap-2 cursor-pointer"
         >
           <Settings className="w-3.5 h-3.5 shrink-0 opacity-80" />
-          <span>System Settings...</span>
+          <span>mymacOS System Settings...</span>
         </button>
 
         <div className="my-1 border-t border-white/12" />

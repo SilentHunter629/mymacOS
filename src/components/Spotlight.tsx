@@ -82,6 +82,16 @@ export const Spotlight: React.FC<SpotlightProps> = ({
         },
       },
       {
+        id: 'cmd-settings',
+        title: 'mymacOS System Settings',
+        subtitle: 'Liquid Glass, Widgets, Displays, Sound & Shell Options',
+        kind: 'app',
+        run: () => {
+          dismiss();
+          void toggleShellWindow('settings');
+        },
+      },
+      {
         id: 'cmd-messages',
         title: 'Messages — SMS, RCS & Unified Inbox',
         subtitle: 'Open mymacOS Messages Hub',

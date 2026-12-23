@@ -2009,7 +2009,7 @@ pub fn run() {
             let open_spotlight =
                 MenuItem::with_id(app, "spotlight", "Spotlight Search (Alt+Space)", true, None::<&str>)?;
             let open_settings =
-                MenuItem::with_id(app, "settings", "mymacOS Settings", true, None::<&str>)?;
+                MenuItem::with_id(app, "settings", "mymacOS System Settings", true, None::<&str>)?;
             let restore_tb = MenuItem::with_id(
                 app,
                 "restore_taskbar",

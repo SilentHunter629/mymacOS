@@ -876,9 +876,7 @@ mod platform {
                 if tl.contains("messages") {
                     "Messages".to_string()
                 } else if tl.contains("settings") {
-                    "System Settings".to_string()
-                } else if tl.contains("app store") {
-                    "App Store".to_string()
+                    "mymacOS System Settings".to_string()
                 } else if tl.contains("browser") {
                     "Browser".to_string()
                 } else {
@@ -962,7 +960,7 @@ mod platform {
                 if tl.contains("messages") {
                     "Messages".to_string()
                 } else if tl.contains("settings") {
-                    "System Settings".to_string()
+                    "mymacOS System Settings".to_string()
                 } else if tl.contains("browser") {
                     "Browser".to_string()
                 } else {

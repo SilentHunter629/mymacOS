@@ -285,22 +285,100 @@ export const CodeIcon: React.FC<IconProps> = ({ className = 'w-12 h-12' }) => (
   </svg>
 );
 
-export const SettingsIcon: React.FC<IconProps> = ({ className = 'w-12 h-12' }) => (
-  <svg viewBox="0 0 64 64" className={className} fill="none">
-    <defs>
-      <linearGradient id="setBg" x1="0" y1="0" x2="0" y2="64" gradientUnits="userSpaceOnUse">
-        <stop offset="0%" stopColor="#e5e7eb" />
-        <stop offset="100%" stopColor="#9ca3af" />
-      </linearGradient>
-    </defs>
-    <rect x="2" y="2" width="60" height="60" rx="14" fill="url(#setBg)" />
-    <circle cx="32" cy="32" r="18" fill="#4b5563" />
-    <circle cx="32" cy="32" r="14" stroke="#e5e7eb" strokeWidth="4.5" strokeDasharray="4.5 3.2" />
-    <circle cx="32" cy="32" r="7" fill="#d1d5db" />
-    <circle cx="32" cy="32" r="3.5" fill="#374151" />
-    <rect x="2.5" y="2.5" width="59" height="59" rx="13.5" stroke="white" strokeOpacity="0.6" />
-  </svg>
-);
+export const SettingsIcon: React.FC<IconProps> = ({ className = 'w-12 h-12' }) => {
+  // Original precision brushed-titanium mechanical dial inspired by macOS System Settings
+  const outerTeeth = Array.from({ length: 16 }, (_, i) => i * 22.5);
+  const innerSpokes = Array.from({ length: 6 }, (_, i) => i * 60);
+  return (
+    <svg viewBox="0 0 64 64" className={className} fill="none">
+      <defs>
+        <linearGradient id="setPlate" x1="8" y1="2" x2="56" y2="62" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#f3f5f8" />
+          <stop offset="48%" stopColor="#cfd5de" />
+          <stop offset="100%" stopColor="#8d96a4" />
+        </linearGradient>
+        <radialGradient id="setWell" cx="50%" cy="46%" r="54%">
+          <stop offset="0%" stopColor="#353b45" />
+          <stop offset="72%" stopColor="#20252e" />
+          <stop offset="100%" stopColor="#12161d" />
+        </radialGradient>
+        <linearGradient id="setGearMetal" x1="16" y1="12" x2="48" y2="52" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#ffffff" />
+          <stop offset="45%" stopColor="#d7dde6" />
+          <stop offset="100%" stopColor="#8a93a2" />
+        </linearGradient>
+        <linearGradient id="setRim" x1="32" y1="10" x2="32" y2="54" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#94a3b8" stopOpacity="0.9" />
+          <stop offset="50%" stopColor="#e2e8f0" stopOpacity="0.85" />
+          <stop offset="100%" stopColor="#475569" stopOpacity="0.9" />
+        </linearGradient>
+        <radialGradient id="setCorePin" cx="38%" cy="34%" r="65%">
+          <stop offset="0%" stopColor="#7dd3fc" />
+          <stop offset="55%" stopColor="#0a84ff" />
+          <stop offset="100%" stopColor="#1e3a8a" />
+        </radialGradient>
+      </defs>
+
+      {/* Brushed aluminum squircle body */}
+      <rect x="2" y="2" width="60" height="60" rx="14" fill="url(#setPlate)" />
+
+      {/* Recessed dark anodized dial housing */}
+      <circle cx="32" cy="32" r="23.2" fill="url(#setWell)" stroke="url(#setRim)" strokeWidth="1.4" />
+
+      {/* Outer precision gear teeth */}
+      <g fill="url(#setGearMetal)">
+        {outerTeeth.map((deg) => (
+          <rect
+            key={deg}
+            x="30.2"
+            y="10.4"
+            width="3.6"
+            height="5.2"
+            rx="1.2"
+            transform={`rotate(${deg} 32 32)`}
+          />
+        ))}
+      </g>
+
+      {/* Main machined gear ring */}
+      <circle cx="32" cy="32" r="17.8" stroke="url(#setGearMetal)" strokeWidth="4.4" />
+      <circle cx="32" cy="32" r="15.3" stroke="#181c24" strokeOpacity="0.55" strokeWidth="1" />
+
+      {/* Secondary fine inner gear bezel */}
+      <circle
+        cx="32"
+        cy="32"
+        r="12.2"
+        stroke="#cbd5e1"
+        strokeOpacity="0.5"
+        strokeWidth="1.2"
+        strokeDasharray="2.4 2.1"
+      />
+
+      {/* 6 sculpted mechanical spokes */}
+      <g stroke="url(#setGearMetal)" strokeWidth="2.8" strokeLinecap="round">
+        {innerSpokes.map((deg) => (
+          <line
+            key={deg}
+            x1="32"
+            y1="17.5"
+            x2="32"
+            y2="25.2"
+            transform={`rotate(${deg} 32 32)`}
+          />
+        ))}
+      </g>
+
+      {/* Center machined titanium hub + subtle sapphire mymacOS accent */}
+      <circle cx="32" cy="32" r="7.4" fill="url(#setGearMetal)" stroke="#475569" strokeWidth="0.9" />
+      <circle cx="32" cy="32" r="4.4" fill="#1e242e" />
+      <circle cx="32" cy="32" r="2.6" fill="url(#setCorePin)" />
+
+      {/* Top liquid-metal specular edge */}
+      <rect x="2.5" y="2.5" width="59" height="59" rx="13.5" stroke="white" strokeOpacity="0.65" />
+    </svg>
+  );
+};
 
 export const LaunchpadIcon: React.FC<IconProps> = ({ className = 'w-12 h-12' }) => (
   <svg viewBox="0 0 64 64" className={className} fill="none">
@@ -376,35 +454,64 @@ export const MissionControlIcon: React.FC<IconProps> = ({ className = 'w-12 h-12
 export const AppStoreIcon: React.FC<IconProps> = ({ className = 'w-12 h-12' }) => (
   <svg viewBox="0 0 64 64" className={className} fill="none">
     <defs>
-      <linearGradient id="asBg" x1="8" y1="4" x2="56" y2="60" gradientUnits="userSpaceOnUse">
-        <stop offset="0%" stopColor="#38a2ff" />
-        <stop offset="55%" stopColor="#0a84ff" />
-        <stop offset="100%" stopColor="#0055cc" />
+      <linearGradient id="msStoreBackdrop" x1="6" y1="4" x2="58" y2="60" gradientUnits="userSpaceOnUse">
+        <stop offset="0%" stopColor="#eef4fb" />
+        <stop offset="100%" stopColor="#d7e3f1" />
+      </linearGradient>
+      <linearGradient id="msBagBody" x1="12" y1="19" x2="52" y2="55" gradientUnits="userSpaceOnUse">
+        <stop offset="0%" stopColor="#ffffff" />
+        <stop offset="65%" stopColor="#f3f6fa" />
+        <stop offset="100%" stopColor="#dfe7f2" />
+      </linearGradient>
+      <linearGradient id="msBagTop" x1="12" y1="19" x2="52" y2="26" gradientUnits="userSpaceOnUse">
+        <stop offset="0%" stopColor="#e2e8f0" />
+        <stop offset="100%" stopColor="#cbd5e1" />
+      </linearGradient>
+      <linearGradient id="msHandle" x1="23" y1="10" x2="41" y2="21" gradientUnits="userSpaceOnUse">
+        <stop offset="0%" stopColor="#94a3b8" />
+        <stop offset="100%" stopColor="#64748b" />
       </linearGradient>
     </defs>
-    <rect x="2" y="2" width="60" height="60" rx="14" fill="url(#asBg)" />
-    {/* Clean architectural A-frame prism inspired by precision glass bars */}
+
+    {/* Clean Fluent squircle icon tile */}
+    <rect x="2" y="2" width="60" height="60" rx="14" fill="url(#msStoreBackdrop)" />
+
+    {/* Authentic Windows 11 Microsoft Store shopping bag handle */}
     <path
-      d="M32 15L19 44"
-      stroke="white"
-      strokeWidth="4.4"
+      d="M24 20.5V16.2C24 12.6 27.3 10.2 32 10.2C36.7 10.2 40 12.6 40 16.2V20.5"
+      stroke="url(#msHandle)"
+      strokeWidth="3.2"
       strokeLinecap="round"
     />
-    <path
-      d="M32 15L45 44"
-      stroke="white"
-      strokeWidth="4.4"
-      strokeLinecap="round"
+
+    {/* Sculpted Windows 11 shopping bag body */}
+    <rect
+      x="11"
+      y="19.5"
+      width="42"
+      height="34.5"
+      rx="5.5"
+      fill="url(#msBagBody)"
+      stroke="#cbd5e1"
+      strokeWidth="1.2"
     />
+    {/* Subtle top bag seam & handle grommets */}
     <path
-      d="M17 38.5H39.5"
-      stroke="white"
-      strokeOpacity="0.92"
-      strokeWidth="4.2"
-      strokeLinecap="round"
+      d="M11.6 24.5C11.6 21.8 13.8 20.1 16.5 20.1H47.5C50.2 20.1 52.4 21.8 52.4 24.5V25.5H11.6V24.5Z"
+      fill="url(#msBagTop)"
+      fillOpacity="0.65"
     />
-    <circle cx="46.5" cy="38.5" r="2.2" fill="white" fillOpacity="0.9" />
-    <rect x="2.5" y="2.5" width="59" height="59" rx="13.5" stroke="white" strokeOpacity="0.45" />
+    <circle cx="24" cy="22.8" r="1.4" fill="#64748b" />
+    <circle cx="40" cy="22.8" r="1.4" fill="#64748b" />
+
+    {/* Authentic 4-color Microsoft Fluent Windows Store emblem */}
+    <rect x="21.5" y="29" width="9.4" height="9.4" rx="1.6" fill="#F25022" />
+    <rect x="33.1" y="29" width="9.4" height="9.4" rx="1.6" fill="#7FBA00" />
+    <rect x="21.5" y="40.6" width="9.4" height="9.4" rx="1.6" fill="#00A4EF" />
+    <rect x="33.1" y="40.6" width="9.4" height="9.4" rx="1.6" fill="#FFB900" />
+
+    {/* Subtle crisp glass border */}
+    <rect x="2.5" y="2.5" width="59" height="59" rx="13.5" stroke="white" strokeOpacity="0.78" />
   </svg>
 );
 
