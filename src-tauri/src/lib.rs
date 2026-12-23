@@ -6,12 +6,13 @@ use std::sync::Mutex;
 use sysinfo::{Disks, System};
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::TrayIconBuilder;
+use tauri::window::{Color, WindowBuilder};
 use tauri::{
     AppHandle, LogicalPosition, LogicalSize, Manager, RunEvent, WebviewBuilder, WebviewUrl,
-    WebviewWindowBuilder,
+    WebviewWindowBuilder, WindowEvent,
 };
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
-use win_shell::{InstalledApp, RunningWindow, StoreActionResult, StoreApp};
+use win_shell::{InstalledApp, RunningWindow, StoreActionResult, StoreApp, WindowsNotification};
 
 fn default_browser_name() -> String {
     "edge".into()
@@ -144,7 +145,65 @@ pub struct AppState {
     pub msg_embed_labels: Mutex<Vec<String>>,
 }
 
+const MESSAGES_SIDEBAR_W: f64 = 248.0;
+
+fn messages_bg_color(is_dark: bool) -> Color {
+    if is_dark {
+        Color(16, 18, 24, 255)
+    } else {
+        Color(244, 246, 250, 255)
+    }
+}
+
+fn message_provider_url(channel_id: &str) -> &'static str {
+    match channel_id {
+        "whatsapp" => "https://web.whatsapp.com",
+        "telegram" => "https://web.telegram.org/a/",
+        "discord" => "https://discord.com/app",
+        "beeper" => "https://chat.beeper.com",
+        _ => "https://messages.google.com/web/conversations",
+    }
+}
+
+fn sync_messages_layout(app: &AppHandle) {
+    let Some(win) = app.get_window("messages") else {
+        return;
+    };
+    let Ok(inner) = win.inner_size() else {
+        return;
+    };
+    let scale = win.scale_factor().unwrap_or(1.0);
+    let logical_w = (inner.width as f64 / scale).max(MESSAGES_SIDEBAR_W + 240.0);
+    let logical_h = (inner.height as f64 / scale).max(320.0);
+    if let Some(sb) = app.get_webview("messages-sidebar") {
+        let _ = sb.set_position(LogicalPosition::new(0.0, 0.0));
+        let _ = sb.set_size(LogicalSize::new(MESSAGES_SIDEBAR_W, logical_h));
+    }
+    if let Some(pane) = app.get_webview("messages-pane") {
+        let _ = pane.set_position(LogicalPosition::new(MESSAGES_SIDEBAR_W, 0.0));
+        let _ = pane.set_size(LogicalSize::new(
+            (logical_w - MESSAGES_SIDEBAR_W).max(240.0),
+            logical_h,
+        ));
+    }
+}
+
 fn apply_glass_backdrops(app: &AppHandle, dark: bool) {
+    let bg = messages_bg_color(dark);
+    if let Some(msg_win) = app.get_window("messages") {
+        let _ = msg_win.set_background_color(Some(bg));
+        #[cfg(target_os = "windows")]
+        if let Ok(hwnd) = msg_win.hwnd() {
+            win_shell::apply_windows_rounded_frame(hwnd.0 as isize, dark);
+        }
+    }
+    if let Some(sb) = app.get_webview("messages-sidebar") {
+        let _ = sb.set_background_color(Some(bg));
+    }
+    if let Some(pane) = app.get_webview("messages-pane") {
+        let _ = pane.set_background_color(Some(bg));
+    }
+
     #[cfg(target_os = "windows")]
     {
         if let Some(win) = app.get_webview_window("menubar") {
@@ -152,7 +211,7 @@ fn apply_glass_backdrops(app: &AppHandle, dark: bool) {
                 win_shell::apply_windows_glass_backdrop(hwnd.0 as isize, dark, false);
             }
         }
-        for label in ["settings", "messages", "app-store"] {
+        for label in ["settings", "app-store"] {
             if let Some(win) = app.get_webview_window(label) {
                 if let Ok(hwnd) = win.hwnd() {
                     win_shell::apply_windows_glass_backdrop(hwnd.0 as isize, dark, true);
@@ -231,8 +290,8 @@ fn position_shell_windows(app: &AppHandle, state: &AppState) {
     let _ = reserve_appbar;
 
     if let Some(dock) = app.get_webview_window("dock") {
-        let dock_w = (logical_w - 40.0).min(880.0);
-        let dock_h = 96.0;
+        let dock_w = (logical_w - 40.0).min(1040.0);
+        let dock_h = 136.0;
         let dock_w_px = (dock_w * scale).round() as i32;
         let dock_h_px = (dock_h * scale).round() as i32;
         let dock_x_px = mon_x + (phys_w - dock_w_px) / 2;
@@ -298,36 +357,115 @@ fn position_shell_windows(app: &AppHandle, state: &AppState) {
     }
 }
 
+fn open_or_toggle_messages_window(
+    app: &AppHandle,
+    toggle_if_visible: bool,
+) -> Result<(), String> {
+    if let Some(win) = app.get_window("messages") {
+        let visible = win.is_visible().unwrap_or(false);
+        if toggle_if_visible && visible {
+            let _ = win.hide();
+        } else {
+            let _ = win.unminimize();
+            let _ = win.show();
+            let _ = win.set_focus();
+            sync_messages_layout(app);
+        }
+        return Ok(());
+    }
+
+    let (is_dark, initial_channel) = {
+        let st = app.state::<AppState>();
+        let cfg = st.config.lock().unwrap();
+        (cfg.glass_theme != "light", cfg.default_message_channel.clone())
+    };
+    let bg = messages_bg_color(is_dark);
+    let init_w = 1080.0;
+    let init_h = 680.0;
+
+    let win = WindowBuilder::new(app, "messages")
+        .title("Messages — mymacOS")
+        .inner_size(init_w, init_h)
+        .min_inner_size(760.0, 500.0)
+        .decorations(false)
+        .transparent(false)
+        .resizable(true)
+        .center()
+        .background_color(bg)
+        .build()
+        .map_err(|e| format!("Failed to create Messages window: {e}"))?;
+
+    #[cfg(target_os = "windows")]
+    if let Ok(hwnd) = win.hwnd() {
+        win_shell::apply_windows_rounded_frame(hwnd.0 as isize, is_dark);
+    }
+
+    let sidebar_builder = WebviewBuilder::new(
+        "messages-sidebar",
+        WebviewUrl::App("index.html?view=messages-sidebar".into()),
+    )
+    .background_color(bg);
+
+    win.add_child(
+        sidebar_builder,
+        LogicalPosition::new(0.0, 0.0),
+        LogicalSize::new(MESSAGES_SIDEBAR_W, init_h),
+    )
+    .map_err(|e| format!("Failed to attach Messages sidebar: {e}"))?;
+
+    let initial_url = message_provider_url(&initial_channel)
+        .parse::<tauri::Url>()
+        .map_err(|e| format!("Invalid default Messages URL: {e}"))?;
+
+    // Share the warm default WebView2 environment so child creation never stalls and
+    // login sessions (Google Messages, WhatsApp, Telegram, Discord, Beeper) persist cleanly.
+    let pane_builder =
+        WebviewBuilder::new("messages-pane", WebviewUrl::External(initial_url))
+            .background_color(bg);
+
+    win.add_child(
+        pane_builder,
+        LogicalPosition::new(MESSAGES_SIDEBAR_W, 0.0),
+        LogicalSize::new((init_w - MESSAGES_SIDEBAR_W).max(320.0), init_h),
+    )
+    .map_err(|e| format!("Failed to attach live Messages inbox: {e}"))?;
+
+    let resize_app = app.clone();
+    let close_win = win.clone();
+    win.on_window_event(move |event| match event {
+        WindowEvent::Resized(_) => {
+            sync_messages_layout(&resize_app);
+        }
+        WindowEvent::CloseRequested { api, .. } => {
+            // Hide instead of destroying so live synced messaging stays connected in the background
+            api.prevent_close();
+            let _ = close_win.hide();
+        }
+        _ => {}
+    });
+
+    let _ = win.show();
+    let _ = win.set_focus();
+    sync_messages_layout(app);
+    Ok(())
+}
+
 fn toggle_window_by_label(app: &AppHandle, label: &str) {
+    if label == "messages" {
+        let handle = app.clone();
+        tauri::async_runtime::spawn(async move {
+            let _ = open_or_toggle_messages_window(&handle, true);
+        });
+        return;
+    }
     if let Some(win) = app.get_webview_window(label) {
         let visible = win.is_visible().unwrap_or(false);
         if visible {
-            if label == "messages" {
-                let st = app.state::<AppState>();
-                let labels: Vec<String> = st
-                    .msg_embed_labels
-                    .lock()
-                    .map(|g| g.clone())
-                    .unwrap_or_default();
-                for child in labels {
-                    if let Some(wv) = app.get_webview(&child) {
-                        let _ = wv.hide();
-                    }
-                }
-            }
             let _ = win.hide();
         } else {
+            let _ = win.unminimize();
             let _ = win.show();
             let _ = win.set_focus();
-            if label == "messages" {
-                let st = app.state::<AppState>();
-                let active = st.active_msg_embed.lock().ok().and_then(|g| g.clone());
-                if let Some(child) = active {
-                    if let Some(wv) = app.get_webview(&child) {
-                        let _ = wv.show();
-                    }
-                }
-            }
         }
     }
 }
@@ -503,8 +641,12 @@ fn update_shell_config(
 }
 
 #[tauri::command]
-fn toggle_shell_window(app: AppHandle, label: String) {
+async fn toggle_shell_window(app: AppHandle, label: String) -> Result<(), String> {
+    if label == "messages" {
+        return open_or_toggle_messages_window(&app, true);
+    }
     toggle_window_by_label(&app, &label);
+    Ok(())
 }
 
 #[tauri::command]
@@ -513,144 +655,82 @@ fn hide_current_window(window: tauri::WebviewWindow) {
 }
 
 #[tauri::command]
-async fn embed_message_channel(
+async fn messages_navigate(
     app: AppHandle,
     state: tauri::State<'_, AppState>,
     channel_id: String,
     url: String,
-    x: f64,
-    y: f64,
-    width: f64,
-    height: f64,
 ) -> Result<(), String> {
-    let parent_win = app
-        .get_window("messages")
-        .ok_or_else(|| "Messages window is not available.".to_string())?;
+    open_or_toggle_messages_window(&app, false)?;
 
-    let safe_w = width.max(240.0);
-    let safe_h = height.max(240.0);
-    let label = format!("msg-embed-{channel_id}");
-
-    // Hide any other embedded messaging webviews inside the Messages window
-    let existing_labels: Vec<String> = state
-        .msg_embed_labels
-        .lock()
-        .map(|g| g.clone())
-        .unwrap_or_default();
-    for other in existing_labels {
-        if other != label {
-            if let Some(wv) = app.get_webview(&other) {
-                let _ = wv.hide();
-            }
-        }
-    }
-
-    if let Some(existing) = app.get_webview(&label) {
-        let _ = existing.set_position(LogicalPosition::new(x, y));
-        let _ = existing.set_size(LogicalSize::new(safe_w, safe_h));
-        let _ = existing.show();
-        let _ = existing.set_focus();
-        if let Ok(mut active) = state.active_msg_embed.lock() {
-            *active = Some(label);
-        }
-        return Ok(());
+    {
+        let mut cfg = state.config.lock().unwrap();
+        cfg.default_message_channel = channel_id;
+        save_persisted_config(&cfg);
     }
 
     let parsed = url
         .parse::<tauri::Url>()
-        .map_err(|e| format!("Invalid messaging channel URL: {e}"))?;
+        .map_err(|e| format!("Invalid messaging URL: {e}"))?;
 
-    let mut builder = WebviewBuilder::new(&label, WebviewUrl::External(parsed))
-        .user_agent(DESKTOP_USER_AGENT);
-    if let Some(dir) = webview_data_dir("messages-sessions") {
-        builder = builder.data_directory(dir);
+    if let Some(pane) = app.get_webview("messages-pane") {
+        pane.navigate(parsed)
+            .map_err(|e| format!("Failed to load messaging inbox: {e}"))?;
+        let _ = pane.set_focus();
     }
-
-    parent_win
-        .add_child(
-            builder,
-            LogicalPosition::new(x, y),
-            LogicalSize::new(safe_w, safe_h),
-        )
-        .map_err(|e| format!("Failed to embed live messaging session: {e}"))?;
-
-    if let Ok(mut list) = state.msg_embed_labels.lock() {
-        if !list.contains(&label) {
-            list.push(label.clone());
-        }
-    }
-    if let Ok(mut active) = state.active_msg_embed.lock() {
-        *active = Some(label);
-    }
-
     Ok(())
 }
 
 #[tauri::command]
-fn resize_message_embeds(
-    app: AppHandle,
-    state: tauri::State<'_, AppState>,
-    x: f64,
-    y: f64,
-    width: f64,
-    height: f64,
-) {
-    let safe_w = width.max(240.0);
-    let safe_h = height.max(240.0);
-    let labels: Vec<String> = state
-        .msg_embed_labels
-        .lock()
-        .map(|g| g.clone())
-        .unwrap_or_default();
-    for label in labels {
-        if let Some(wv) = app.get_webview(&label) {
-            let _ = wv.set_position(LogicalPosition::new(x, y));
-            let _ = wv.set_size(LogicalSize::new(safe_w, safe_h));
-        }
+fn messages_reload(app: AppHandle) {
+    if let Some(pane) = app.get_webview("messages-pane") {
+        let _ = pane.eval("window.location.reload()");
     }
 }
 
 #[tauri::command]
-fn reload_message_embed(app: AppHandle, state: tauri::State<'_, AppState>) {
-    let active = state
-        .active_msg_embed
-        .lock()
-        .ok()
-        .and_then(|g| g.clone());
-    if let Some(label) = active {
-        if let Some(wv) = app.get_webview(&label) {
-            let _ = wv.eval("window.location.reload()");
-        }
+fn messages_go_back(app: AppHandle) {
+    if let Some(pane) = app.get_webview("messages-pane") {
+        let _ = pane.eval("window.history.back()");
     }
 }
 
 #[tauri::command]
-fn hide_message_embeds(app: AppHandle, state: tauri::State<'_, AppState>) {
-    let labels: Vec<String> = state
-        .msg_embed_labels
-        .lock()
-        .map(|g| g.clone())
-        .unwrap_or_default();
-    for label in labels {
-        if let Some(wv) = app.get_webview(&label) {
-            let _ = wv.hide();
+fn messages_window_action(app: AppHandle, action: String) {
+    let Some(win) = app.get_window("messages") else {
+        return;
+    };
+    match action.as_str() {
+        "close" => {
+            let _ = win.hide();
         }
+        "minimize" => {
+            let _ = win.minimize();
+        }
+        "maximize" => {
+            if win.is_maximized().unwrap_or(false) {
+                let _ = win.unmaximize();
+            } else {
+                let _ = win.maximize();
+            }
+            sync_messages_layout(&app);
+        }
+        "drag" => {
+            let _ = win.start_dragging();
+        }
+        _ => {}
     }
 }
 
 #[tauri::command]
 async fn open_message_channel(
     app: AppHandle,
-    _channel_id: String,
-    _url: String,
+    state: tauri::State<'_, AppState>,
+    channel_id: String,
+    url: String,
     _title: String,
 ) -> Result<(), String> {
-    // Route directly into the single unified Messages window (no separate white-screen popup!)
-    if let Some(win) = app.get_webview_window("messages") {
-        let _ = win.show();
-        let _ = win.set_focus();
-    }
-    Ok(())
+    messages_navigate(app, state, channel_id, url).await
 }
 
 #[tauri::command]
@@ -753,6 +833,13 @@ async fn store_upgrade_all() -> StoreActionResult {
 #[tauri::command]
 fn store_open_ms_page(product_id: Option<String>) {
     win_shell::open_microsoft_store_uri(product_id.as_deref());
+}
+
+#[tauri::command]
+async fn list_windows_notifications() -> Vec<WindowsNotification> {
+    tauri::async_runtime::spawn_blocking(win_shell::list_windows_notifications)
+        .await
+        .unwrap_or_default()
 }
 
 #[tauri::command]
@@ -921,10 +1008,10 @@ pub fn run() {
             update_shell_config,
             toggle_shell_window,
             hide_current_window,
-            embed_message_channel,
-            resize_message_embeds,
-            reload_message_embed,
-            hide_message_embeds,
+            messages_navigate,
+            messages_reload,
+            messages_go_back,
+            messages_window_action,
             open_message_channel,
             open_browser,
             store_search_apps,
@@ -933,6 +1020,7 @@ pub fn run() {
             store_uninstall_app,
             store_upgrade_all,
             store_open_ms_page,
+            list_windows_notifications,
             run_system_action,
             quit_shell,
         ])

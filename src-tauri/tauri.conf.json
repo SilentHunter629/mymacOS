@@ -32,8 +32,8 @@
         "label": "dock",
         "title": "mymacOS Dock",
         "url": "index.html",
-        "width": 860,
-        "height": 96,
+        "width": 1040,
+        "height": 136,
         "decorations": false,
         "transparent": true,
         "alwaysOnTop": true,
@@ -68,21 +68,6 @@
         "skipTaskbar": true,
         "resizable": false,
         "shadow": false,
-        "visible": false
-      },
-      {
-        "label": "messages",
-        "title": "mymacOS Messages",
-        "url": "index.html",
-        "width": 980,
-        "height": 660,
-        "decorations": false,
-        "transparent": true,
-        "alwaysOnTop": false,
-        "skipTaskbar": false,
-        "resizable": true,
-        "shadow": false,
-        "center": true,
         "visible": false
       },
       {

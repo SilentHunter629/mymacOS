@@ -25,7 +25,13 @@ export const App: React.FC = () => {
   const [showAppStore, setShowAppStore] = useState(false);
 
   useEffect(() => {
-    if (isTauriRuntime()) {
+    const viewParam =
+      typeof window !== 'undefined'
+        ? new URLSearchParams(window.location.search).get('view')
+        : null;
+    if (viewParam) {
+      setWindowLabel(viewParam);
+    } else if (isTauriRuntime()) {
       try {
         const win = getCurrentWebviewWindow();
         setWindowLabel(win.label);
@@ -106,10 +112,10 @@ export const App: React.FC = () => {
     );
   }
 
-  if (windowLabel === 'messages') {
+  if (windowLabel === 'messages-sidebar' || windowLabel === 'messages') {
     return (
       <div className={`w-full h-full ${themeClass}`}>
-        <MessagesApp />
+        <MessagesApp mode={windowLabel === 'messages-sidebar' ? 'sidebar' : 'full'} />
       </div>
     );
   }

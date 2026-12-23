@@ -221,43 +221,26 @@ export async function openMessageChannel(
   return invoke('open_message_channel', { channelId, url, title });
 }
 
-export async function embedMessageChannel(
-  channelId: string,
-  url: string,
-  x: number,
-  y: number,
-  width: number,
-  height: number
+export async function messagesNavigate(channelId: string, url: string): Promise<void> {
+  if (!isTauriRuntime()) return;
+  return invoke('messages_navigate', { channelId, url });
+}
+
+export async function messagesReload(): Promise<void> {
+  if (!isTauriRuntime()) return;
+  return invoke('messages_reload');
+}
+
+export async function messagesGoBack(): Promise<void> {
+  if (!isTauriRuntime()) return;
+  return invoke('messages_go_back');
+}
+
+export async function messagesWindowAction(
+  action: 'close' | 'minimize' | 'maximize' | 'drag'
 ): Promise<void> {
   if (!isTauriRuntime()) return;
-  return invoke('embed_message_channel', {
-    channelId,
-    url,
-    x,
-    y,
-    width,
-    height,
-  });
-}
-
-export async function resizeMessageEmbeds(
-  x: number,
-  y: number,
-  width: number,
-  height: number
-): Promise<void> {
-  if (!isTauriRuntime()) return;
-  return invoke('resize_message_embeds', { x, y, width, height });
-}
-
-export async function reloadMessageEmbed(): Promise<void> {
-  if (!isTauriRuntime()) return;
-  return invoke('reload_message_embed');
-}
-
-export async function hideMessageEmbeds(): Promise<void> {
-  if (!isTauriRuntime()) return;
-  return invoke('hide_message_embeds');
+  return invoke('messages_window_action', { action });
 }
 
 export async function openBrowser(
@@ -323,6 +306,20 @@ export async function storeUpgradeAll(): Promise<StoreActionResult> {
 export async function storeOpenMicrosoftPage(productId?: string): Promise<void> {
   if (!isTauriRuntime()) return;
   return invoke('store_open_ms_page', { productId: productId ?? null });
+}
+
+export interface WindowsNotification {
+  id: number;
+  app: string;
+  title: string;
+  body: string;
+  arrival_unix_sec: number;
+  accent: string;
+}
+
+export async function listWindowsNotifications(): Promise<WindowsNotification[]> {
+  if (!isTauriRuntime()) return [];
+  return invoke<WindowsNotification[]>('list_windows_notifications');
 }
 
 export async function runSystemAction(action: string): Promise<void> {

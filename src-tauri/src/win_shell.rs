@@ -41,17 +41,31 @@ pub struct StoreActionResult {
     pub message: String,
 }
 
+#[derive(Debug, Clone, Serialize)]
+pub struct WindowsNotification {
+    pub id: i64,
+    pub app: String,
+    pub title: String,
+    pub body: String,
+    pub arrival_unix_sec: i64,
+    pub accent: String,
+}
+
 #[cfg(target_os = "windows")]
 mod platform {
-    use super::{GpuTelemetry, InstalledApp, RunningWindow, StoreActionResult, StoreApp};
+    use super::{
+        GpuTelemetry, InstalledApp, RunningWindow, StoreActionResult, StoreApp,
+        WindowsNotification,
+    };
     use std::collections::HashMap;
-    use std::ffi::OsStr;
+    use std::ffi::{CStr, CString, OsStr};
+    use std::os::raw::{c_char, c_int, c_void};
     use std::os::windows::ffi::OsStrExt;
     use std::os::windows::process::CommandExt;
     use std::path::Path;
     use std::process::Command;
     use std::sync::{Mutex, OnceLock};
-    use windows_sys::Win32::Foundation::{CloseHandle, BOOL, HWND, LPARAM, RECT};
+    use windows_sys::Win32::Foundation::{CloseHandle, FreeLibrary, BOOL, HWND, LPARAM, RECT};
     use windows_sys::Win32::Graphics::Dwm::{
         DwmGetWindowAttribute, DwmSetWindowAttribute, DWMSBT_TRANSIENTWINDOW, DWMWA_CLOAKED,
         DWMWA_SYSTEMBACKDROP_TYPE, DWMWA_USE_IMMERSIVE_DARK_MODE,
@@ -61,13 +75,15 @@ mod platform {
         CreateCompatibleDC, DeleteDC, DeleteObject, GetDIBits, BITMAPINFO, BITMAPINFOHEADER,
         BI_RGB, DIB_RGB_COLORS,
     };
+    use windows_sys::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
     use windows_sys::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
     use windows_sys::Win32::System::Shutdown::LockWorkStation;
     use windows_sys::Win32::System::Threading::{
         OpenProcess, QueryFullProcessImageNameW, PROCESS_QUERY_LIMITED_INFORMATION,
     };
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-        SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, VK_LWIN, VK_TAB,
+        SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, VK_LWIN, VK_N,
+        VK_TAB,
     };
     use windows_sys::Win32::UI::Shell::{
         ExtractIconExW, SHAppBarMessage, ABE_TOP, ABM_NEW, ABM_QUERYPOS, ABM_REMOVE, ABM_SETPOS,
@@ -360,6 +376,29 @@ mod platform {
                 hwnd,
                 DWMWA_SYSTEMBACKDROP_TYPE as u32,
                 &backdrop as *const i32 as *const _,
+                std::mem::size_of::<i32>() as u32,
+            );
+        }
+    }
+
+    pub fn apply_windows_rounded_frame(hwnd_val: isize, dark: bool) {
+        if hwnd_val == 0 {
+            return;
+        }
+        let hwnd = hwnd_val as HWND;
+        unsafe {
+            let dark_val: i32 = if dark { 1 } else { 0 };
+            DwmSetWindowAttribute(
+                hwnd,
+                DWMWA_USE_IMMERSIVE_DARK_MODE as u32,
+                &dark_val as *const i32 as *const _,
+                std::mem::size_of::<i32>() as u32,
+            );
+            let corner_val: i32 = DWMWCP_ROUND;
+            DwmSetWindowAttribute(
+                hwnd,
+                DWMWA_WINDOW_CORNER_PREFERENCE as u32,
+                &corner_val as *const i32 as *const _,
                 std::mem::size_of::<i32>() as u32,
             );
         }
@@ -751,6 +790,33 @@ mod platform {
             "windows_security" => launch_target("windowsdefender:"),
             "personalization_settings" => launch_target("ms-settings:personalization-background"),
             "nvidia_panel" => launch_target("shell:AppsFolder\\NVIDIACorp.NVIDIAControlPanel_56jybvy8sckqj!NVIDIACorp.NVIDIAControlPanel"),
+            "windows_notifications" => {
+                unsafe {
+                    let make_key = |vk: u16, flags: u32| INPUT {
+                        r#type: INPUT_KEYBOARD,
+                        Anonymous: INPUT_0 {
+                            ki: KEYBDINPUT {
+                                wVk: vk,
+                                wScan: 0,
+                                dwFlags: flags,
+                                time: 0,
+                                dwExtraInfo: 0,
+                            },
+                        },
+                    };
+                    let inputs = [
+                        make_key(VK_LWIN, 0),
+                        make_key(VK_N, 0),
+                        make_key(VK_N, KEYEVENTF_KEYUP),
+                        make_key(VK_LWIN, KEYEVENTF_KEYUP),
+                    ];
+                    SendInput(
+                        inputs.len() as u32,
+                        inputs.as_ptr(),
+                        std::mem::size_of::<INPUT>() as i32,
+                    );
+                }
+            }
             "toggle_windows_dark_mode" => {
                 let script = "$p='HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize'; $v=(Get-ItemProperty -Path $p -Name AppsUseLightTheme).AppsUseLightTheme; $n=if($v -eq 1){0}else{1}; Set-ItemProperty -Path $p -Name AppsUseLightTheme -Value $n; Set-ItemProperty -Path $p -Name SystemUsesLightTheme -Value $n";
                 let _ = Command::new("powershell")
@@ -1006,11 +1072,287 @@ mod platform {
             _ => launch_target("ms-windows-store://home"),
         }
     }
+
+    fn unescape_xml(s: &str) -> String {
+        s.replace("&amp;", "&")
+            .replace("&lt;", "<")
+            .replace("&gt;", ">")
+            .replace("&quot;", "\"")
+            .replace("&#39;", "'")
+            .replace("&apos;", "'")
+            .trim()
+            .to_string()
+    }
+
+    fn extract_toast_texts(xml: &str) -> Vec<String> {
+        let mut texts = Vec::new();
+        let mut rest = xml;
+        while let Some(start_tag) = rest.find("<text") {
+            rest = &rest[start_tag + 5..];
+            let Some(gt) = rest.find('>') else {
+                break;
+            };
+            let after_open = &rest[gt + 1..];
+            if rest[..gt].ends_with('/') {
+                rest = after_open;
+                continue;
+            }
+            let Some(end_tag) = after_open.find("</text>") else {
+                break;
+            };
+            let cleaned = unescape_xml(&after_open[..end_tag]);
+            if !cleaned.is_empty() {
+                texts.push(cleaned);
+            }
+            rest = &after_open[end_tag + 7..];
+        }
+        texts
+    }
+
+    fn friendly_notification_app(primary_id: &str) -> (String, String) {
+        let lower = primary_id.to_lowercase();
+        if lower.contains("yourphone") || lower.contains("phoneexperience") {
+            return ("Phone Link".into(), "#30d158".into());
+        }
+        if lower.contains("whatsapp") {
+            return ("WhatsApp".into(), "#25d366".into());
+        }
+        if lower.contains("discord") {
+            return ("Discord".into(), "#5865f2".into());
+        }
+        if lower.contains("telegram") {
+            return ("Telegram".into(), "#2aabee".into());
+        }
+        if lower.contains("chrome") {
+            return ("Google Chrome".into(), "#0a84ff".into());
+        }
+        if lower.contains("msedge") || lower.contains("edge") {
+            return ("Microsoft Edge".into(), "#0ea5e9".into());
+        }
+        if lower.contains("firefox") {
+            return ("Firefox".into(), "#f97316".into());
+        }
+        if lower.contains("outlook") || lower.contains("windowscommunicationsapps") {
+            return ("Mail & Calendar".into(), "#0a84ff".into());
+        }
+        if lower.contains("teams") {
+            return ("Microsoft Teams".into(), "#6366f1".into());
+        }
+        if lower.contains("windowsstore") {
+            return ("Microsoft Store".into(), "#0a84ff".into());
+        }
+        if lower.contains("security") || lower.contains("defender") {
+            return ("Windows Security".into(), "#30d158".into());
+        }
+        if lower.contains("windowsupdate") {
+            return ("Windows Update".into(), "#0a84ff".into());
+        }
+        if lower.contains("steam") {
+            return ("Steam".into(), "#38bdf8".into());
+        }
+        if lower.contains("spotify") {
+            return ("Spotify".into(), "#22c55e".into());
+        }
+        if lower.contains("nvidia") {
+            return ("NVIDIA RTX".into(), "#30d158".into());
+        }
+        if lower.contains("explorer") || lower.contains("windows.systemtoast") {
+            return ("Windows System".into(), "#64748b".into());
+        }
+
+        // Fallback: extract readable token from AppUserModelId / package family name
+        let before_bang = primary_id.split('!').next().unwrap_or(primary_id);
+        let before_under = before_bang.split('_').next().unwrap_or(before_bang);
+        let seg = before_under
+            .rsplit(|c| c == '.' || c == '\\' || c == '/')
+            .find(|s| !s.is_empty() && !s.eq_ignore_ascii_case("exe") && !s.eq_ignore_ascii_case("app"))
+            .unwrap_or("Windows");
+        (seg.to_string(), "#0a84ff".into())
+    }
+
+    pub fn list_windows_notifications() -> Vec<WindowsNotification> {
+        let Some(local_appdata) = std::env::var_os("LOCALAPPDATA") else {
+            return Vec::new();
+        };
+        let wpn_dir = Path::new(&local_appdata)
+            .join("Microsoft")
+            .join("Windows")
+            .join("Notifications");
+        let src_db = wpn_dir.join("wpndatabase.db");
+        if !src_db.exists() {
+            return Vec::new();
+        }
+
+        // Copy live WAL database files to a private temp snapshot so we never lock WpnUserService
+        let snap_dir = std::env::temp_dir().join("mymacos_wpn_snap");
+        let _ = std::fs::create_dir_all(&snap_dir);
+        let snap_db = snap_dir.join("wpndatabase.db");
+        if std::fs::copy(&src_db, &snap_db).is_err() {
+            return Vec::new();
+        }
+        for suffix in ["-wal", "-shm"] {
+            let src = wpn_dir.join(format!("wpndatabase.db{suffix}"));
+            let dst = snap_dir.join(format!("wpndatabase.db{suffix}"));
+            if src.exists() {
+                let _ = std::fs::copy(&src, &dst);
+            } else {
+                let _ = std::fs::remove_file(&dst);
+            }
+        }
+
+        // Load Windows 11's built-in winsqlite3.dll dynamically (zero external C build deps)
+        type Sqlite3OpenV2 =
+            unsafe extern "C" fn(*const c_char, *mut *mut c_void, c_int, *const c_char) -> c_int;
+        type Sqlite3PrepareV2 = unsafe extern "C" fn(
+            *mut c_void,
+            *const c_char,
+            c_int,
+            *mut *mut c_void,
+            *mut *const c_char,
+        ) -> c_int;
+        type Sqlite3Step = unsafe extern "C" fn(*mut c_void) -> c_int;
+        type Sqlite3ColumnInt64 = unsafe extern "C" fn(*mut c_void, c_int) -> i64;
+        type Sqlite3ColumnText = unsafe extern "C" fn(*mut c_void, c_int) -> *const u8;
+        type Sqlite3ColumnBlob = unsafe extern "C" fn(*mut c_void, c_int) -> *const u8;
+        type Sqlite3ColumnBytes = unsafe extern "C" fn(*mut c_void, c_int) -> c_int;
+        type Sqlite3Finalize = unsafe extern "C" fn(*mut c_void) -> c_int;
+        type Sqlite3Close = unsafe extern "C" fn(*mut c_void) -> c_int;
+
+        let mut results = Vec::new();
+        unsafe {
+            let lib = LoadLibraryW(wide("winsqlite3.dll").as_ptr());
+            if lib.is_null() {
+                return results;
+            }
+
+            let open_v2: Option<Sqlite3OpenV2> =
+                GetProcAddress(lib, b"sqlite3_open_v2\0".as_ptr()).map(|f| std::mem::transmute(f));
+            let prepare_v2: Option<Sqlite3PrepareV2> =
+                GetProcAddress(lib, b"sqlite3_prepare_v2\0".as_ptr())
+                    .map(|f| std::mem::transmute(f));
+            let step: Option<Sqlite3Step> =
+                GetProcAddress(lib, b"sqlite3_step\0".as_ptr()).map(|f| std::mem::transmute(f));
+            let col_int64: Option<Sqlite3ColumnInt64> =
+                GetProcAddress(lib, b"sqlite3_column_int64\0".as_ptr())
+                    .map(|f| std::mem::transmute(f));
+            let col_text: Option<Sqlite3ColumnText> =
+                GetProcAddress(lib, b"sqlite3_column_text\0".as_ptr())
+                    .map(|f| std::mem::transmute(f));
+            let col_blob: Option<Sqlite3ColumnBlob> =
+                GetProcAddress(lib, b"sqlite3_column_blob\0".as_ptr())
+                    .map(|f| std::mem::transmute(f));
+            let col_bytes: Option<Sqlite3ColumnBytes> =
+                GetProcAddress(lib, b"sqlite3_column_bytes\0".as_ptr())
+                    .map(|f| std::mem::transmute(f));
+            let finalize: Option<Sqlite3Finalize> =
+                GetProcAddress(lib, b"sqlite3_finalize\0".as_ptr())
+                    .map(|f| std::mem::transmute(f));
+            let close: Option<Sqlite3Close> =
+                GetProcAddress(lib, b"sqlite3_close\0".as_ptr()).map(|f| std::mem::transmute(f));
+
+            let (
+                Some(open_v2),
+                Some(prepare_v2),
+                Some(step),
+                Some(col_int64),
+                Some(col_text),
+                Some(col_blob),
+                Some(col_bytes),
+                Some(finalize),
+                Some(close),
+            ) = (
+                open_v2, prepare_v2, step, col_int64, col_text, col_blob, col_bytes, finalize,
+                close,
+            )
+            else {
+                FreeLibrary(lib);
+                return results;
+            };
+
+            let Ok(c_path) = CString::new(snap_db.to_string_lossy().as_ref()) else {
+                FreeLibrary(lib);
+                return results;
+            };
+
+            let mut db: *mut c_void = std::ptr::null_mut();
+            // SQLITE_OPEN_READONLY = 1
+            if open_v2(c_path.as_ptr(), &mut db, 1, std::ptr::null()) == 0 && !db.is_null() {
+                let sql = b"SELECT n.Id, COALESCE(h.PrimaryId, ''), n.Payload, n.ArrivalTime FROM Notification n LEFT JOIN NotificationHandler h ON n.HandlerId = h.RecordId WHERE n.Type = 'toast' ORDER BY n.ArrivalTime DESC LIMIT 30\0";
+                let mut stmt: *mut c_void = std::ptr::null_mut();
+                if prepare_v2(
+                    db,
+                    sql.as_ptr() as *const c_char,
+                    -1,
+                    &mut stmt,
+                    std::ptr::null_mut(),
+                ) == 0
+                    && !stmt.is_null()
+                {
+                    // SQLITE_ROW = 100
+                    while step(stmt) == 100 {
+                        let id = col_int64(stmt, 0);
+                        let primary_ptr = col_text(stmt, 1);
+                        let primary_id = if !primary_ptr.is_null() {
+                            CStr::from_ptr(primary_ptr as *const c_char)
+                                .to_string_lossy()
+                                .to_string()
+                        } else {
+                            String::new()
+                        };
+
+                        let blob_ptr = col_blob(stmt, 2);
+                        let blob_len = col_bytes(stmt, 2);
+                        let payload_xml = if !blob_ptr.is_null() && blob_len > 0 {
+                            let slice = std::slice::from_raw_parts(blob_ptr, blob_len as usize);
+                            String::from_utf8_lossy(slice).to_string()
+                        } else {
+                            String::new()
+                        };
+
+                        let filetime = col_int64(stmt, 3);
+                        let arrival_unix_sec = if filetime > 116_444_736_000_000_000 {
+                            (filetime / 10_000_000) - 11_644_473_600
+                        } else {
+                            0
+                        };
+
+                        let texts = extract_toast_texts(&payload_xml);
+                        if texts.is_empty() {
+                            continue;
+                        }
+                        let (app_name, accent) = friendly_notification_app(&primary_id);
+                        let title = texts[0].clone();
+                        let body = if texts.len() > 1 {
+                            texts[1..].join(" · ")
+                        } else {
+                            String::new()
+                        };
+
+                        results.push(WindowsNotification {
+                            id,
+                            app: app_name,
+                            title,
+                            body,
+                            arrival_unix_sec,
+                            accent,
+                        });
+                    }
+                    finalize(stmt);
+                }
+                close(db);
+            }
+            FreeLibrary(lib);
+        }
+        results
+    }
 }
 
 #[cfg(not(target_os = "windows"))]
 mod platform {
-    use super::{GpuTelemetry, InstalledApp, RunningWindow, StoreActionResult, StoreApp};
+    use super::{
+        GpuTelemetry, InstalledApp, RunningWindow, StoreActionResult, StoreApp,
+        WindowsNotification,
+    };
 
     pub fn set_taskbar_hidden(hidden: bool) -> bool {
         hidden
@@ -1025,6 +1367,7 @@ mod platform {
     ) {
     }
     pub fn apply_windows_glass_backdrop(_hwnd_val: isize, _dark: bool, _rounded: bool) {}
+    pub fn apply_windows_rounded_frame(_hwnd_val: isize, _dark: bool) {}
     pub fn register_top_appbar(
         _hwnd_val: isize,
         _left: i32,
@@ -1087,6 +1430,9 @@ mod platform {
         }
     }
     pub fn open_microsoft_store_uri(_product_id: Option<&str>) {}
+    pub fn list_windows_notifications() -> Vec<WindowsNotification> {
+        Vec::new()
+    }
 }
 
 pub use platform::*;

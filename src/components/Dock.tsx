@@ -19,6 +19,7 @@ import {
   getShellConfig,
   launchApp,
   listOpenWindows,
+  listWindowsNotifications,
   openBrowser,
   runSystemAction,
   RunningWindow,
@@ -56,7 +57,7 @@ export const Dock: React.FC<DockProps> = ({
   onOpenSpotlight,
   onOpenSettings,
   onOpenAppStore,
-  unreadMessages = 0,
+  unreadMessages,
   magnification = true,
   defaultBrowser,
 }) => {
@@ -64,6 +65,7 @@ export const Dock: React.FC<DockProps> = ({
   const [bouncingId, setBouncingId] = useState<string | null>(null);
   const [runningWindows, setRunningWindows] = useState<RunningWindow[]>([]);
   const [browser, setBrowser] = useState<DefaultBrowser>(defaultBrowser ?? 'edge');
+  const [liveMsgBadge, setLiveMsgBadge] = useState<number>(0);
 
   useEffect(() => {
     if (defaultBrowser) {
@@ -75,24 +77,43 @@ export const Dock: React.FC<DockProps> = ({
     let mounted = true;
     const poll = async () => {
       try {
-        const [wins, cfg] = await Promise.all([listOpenWindows(), getShellConfig()]);
+        const [wins, cfg, notifs] = await Promise.all([
+          listOpenWindows(),
+          getShellConfig(),
+          listWindowsNotifications().catch(() => []),
+        ]);
         if (mounted) {
           setRunningWindows(wins);
           if (!defaultBrowser && cfg.default_browser) {
             setBrowser(cfg.default_browser);
           }
+          const msgCount = notifs.filter((n) => {
+            const a = n.app.toLowerCase();
+            return (
+              a.includes('phone link') ||
+              a.includes('messages') ||
+              a.includes('whatsapp') ||
+              a.includes('telegram') ||
+              a.includes('discord') ||
+              a.includes('messenger') ||
+              a.includes('signal')
+            );
+          }).length;
+          setLiveMsgBadge(Math.min(msgCount, 99));
         }
       } catch {
         // Ignore transient polling errors
       }
     };
     poll();
-    const id = setInterval(poll, 2200);
+    const id = setInterval(poll, 2800);
     return () => {
       mounted = false;
       clearInterval(id);
     };
   }, [defaultBrowser]);
+
+  const effectiveUnread = unreadMessages ?? liveMsgBadge;
 
   const triggerBounce = (id: string, fn: () => void) => {
     setBouncingId(id);
@@ -129,7 +150,7 @@ export const Dock: React.FC<DockProps> = ({
       id: 'messages',
       label: 'Messages (SMS & RCS)',
       icon: <MessagesIcon className="w-full h-full" />,
-      badge: unreadMessages,
+      badge: effectiveUnread,
       running: true,
       onClick: () => (onOpenMessages ? onOpenMessages() : toggleShellWindow('messages')),
     },
@@ -213,25 +234,25 @@ export const Dock: React.FC<DockProps> = ({
   const getScale = (idx: number) => {
     if (!magnification || hoveredIdx === null) return 1;
     const dist = Math.abs(idx - hoveredIdx);
-    if (dist === 0) return 1.42;
-    if (dist === 1) return 1.2;
-    if (dist === 2) return 1.07;
+    if (dist === 0) return 1.35;
+    if (dist === 1) return 1.18;
+    if (dist === 2) return 1.06;
     return 1;
   };
 
   const getTranslateY = (idx: number) => {
     if (!magnification || hoveredIdx === null) return 0;
     const dist = Math.abs(idx - hoveredIdx);
-    if (dist === 0) return -12;
-    if (dist === 1) return -5;
-    if (dist === 2) return -2;
+    if (dist === 0) return -8;
+    if (dist === 1) return -4;
+    if (dist === 2) return -1;
     return 0;
   };
 
   return (
-    <div className="w-full h-full flex items-end justify-center pb-2.5 px-4 select-none">
+    <div className="w-full h-full flex items-end justify-center pb-2 px-6 select-none overflow-visible">
       <div
-        className="flex items-end gap-2 px-3.5 py-2 rounded-[26px] liquid-glass-elevated transition-all duration-200"
+        className="flex items-end gap-2 px-3.5 py-1.5 rounded-[24px] liquid-glass-elevated transition-all duration-200 overflow-visible"
         onMouseLeave={() => setHoveredIdx(null)}
       >
         {allItems.map((item, idx) => {
@@ -246,9 +267,9 @@ export const Dock: React.FC<DockProps> = ({
               {showDividerBefore && (
                 <div className="w-px h-10 self-center mx-1 bg-white/25 rounded-full" />
               )}
-              <div className="relative flex flex-col items-center">
+              <div className="relative flex flex-col items-center overflow-visible">
                 {hoveredIdx === idx && (
-                  <div className="absolute -top-11 whitespace-nowrap px-3 py-1 rounded-full text-[12px] font-medium liquid-glass-elevated pointer-events-none animate-glass-reveal">
+                  <div className="absolute -top-[54px] whitespace-nowrap px-3 py-1 rounded-full text-[11.5px] font-medium liquid-glass-elevated pointer-events-none animate-glass-reveal z-20">
                     {item.label}
                   </div>
                 )}
