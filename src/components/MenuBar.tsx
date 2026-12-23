@@ -77,13 +77,17 @@ export const MenuBar: React.FC<MenuBarProps> = ({
           <button
             type="button"
             onClick={() => setMenuOpen((prev) => !prev)}
-            className="px-1.5 py-0.5 rounded-[5px] hover:bg-white/15 transition-colors cursor-pointer flex items-center"
+            className="px-1.5 py-0.5 rounded-[5px] hover:bg-white/15 transition-colors cursor-pointer flex items-center gap-1"
             title="mymacOS"
           >
-            <svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor">
-              <path d="M8 1.4C9.5 1.4 10.6 2.1 11.4 3.2C10.2 3.9 9.7 5.2 10 6.5C10.3 7.8 11.4 8.6 12.6 8.8C12.2 10.4 11.1 13.7 9.5 13.7C8.8 13.7 8.4 13.2 7.7 13.2C7 13.2 6.5 13.7 5.8 13.7C4.2 13.7 2.8 10.1 2.8 7.5C2.8 4.8 4.4 3.4 6.1 3.4C6.8 3.4 7.3 3.9 7.8 3.9C8.2 3.9 8.9 3.3 9.8 3.3C9.3 2.2 8.7 1.4 8 1.4Z" />
-              <path d="M8.9 0.5C9.7 0.5 10.4 0.9 10.6 1.6C9.8 1.8 9 1.4 8.7 0.7C8.7 0.6 8.8 0.5 8.9 0.5Z" />
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <path d="M12.2 2.2c.6 0 1 .4 1 1v2.2h-1.8V3.2c0-.6.3-1 .8-1z" />
+              <path d="M14.1 2.4c1.6-.2 3 .4 3.7 1.6-1.3.8-2.8.8-4.1.1-.1-.7.1-1.3.4-1.7z" />
+              <path d="M12 6.2c-1.1 0-1.9.6-2.8.6-2.9 0-5.4 2.4-5.4 6.2 0 4.2 2.7 8.4 5.9 8.4 1 0 1.6-.5 2.3-.5.7 0 1.3.5 2.3.5 2.3 0 4.3-2 5.3-4.6-1.2-.2-2.1-1-2.2-2.2 1.1-.6 1.7-1.5 1.7-2.6 0-1.1-.6-2-1.7-2.5.1-1 .8-1.9 1.8-2.3-1-.7-2.2-1-3.4-1-1 0-1.6.5-1.8.5-.2 0-.8-.5-2-.5z" />
             </svg>
+            <span className="text-[10px] font-semibold tracking-tight leading-none opacity-80">
+              mymacOS
+            </span>
           </button>
 
           {menuOpen && (
