@@ -5,9 +5,13 @@ import { MyMacOsBrandMark } from './AppIcons';
 
 interface SplashScreenProps {
   onComplete?: () => void;
+  staticPreview?: boolean;
 }
 
-export const SplashScreen: React.FC<SplashScreenProps> = ({ onComplete }) => {
+export const SplashScreen: React.FC<SplashScreenProps> = ({
+  onComplete,
+  staticPreview = false,
+}) => {
   const [runNonce, setRunNonce] = useState(0);
   const [exiting, setExiting] = useState(false);
   const [systemName, setSystemName] = useState<string>('');
@@ -100,6 +104,12 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ onComplete }) => {
   // Type "Welcome to mymacOS", draw flourish, then type the user's system name live
   useEffect(() => {
     if (!readyToType) return;
+
+    if (staticPreview) {
+      setTypedHeadlineCount(headlineText.length);
+      setTypedSystemCount(resolvedSystemName.length);
+      return;
+    }
 
     setTypedHeadlineCount(0);
     setTypedSystemCount(0);

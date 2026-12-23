@@ -21,18 +21,27 @@ import { getShellConfig, isTauriRuntime } from './lib/tauriBridge';
 import { applyLiquidGlassVars } from './lib/liquidGlassTheme';
 
 export const App: React.FC = () => {
-  const [windowLabel, setWindowLabel] = useState<string>('desktop-preview');
-  const [glassTheme, setGlassTheme] = useState<'dark' | 'light'>('dark');
+  const initialSearchParams =
+    typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
+  const demoParam = initialSearchParams?.get('demo') ?? null;
+  const demoQuery = initialSearchParams?.get('q') ?? '';
+  const initialTheme: 'dark' | 'light' =
+    initialSearchParams?.get('theme') === 'light' ? 'light' : 'dark';
 
-  // Interactive preview starts cleanly on the Desktop Home Screen
-  const [showSplashPreview, setShowSplashPreview] = useState(true);
-  const [showCC, setShowCC] = useState(false);
-  const [showNC, setShowNC] = useState(false);
-  const [showWifi, setShowWifi] = useState(false);
-  const [showSpotlight, setShowSpotlight] = useState(false);
-  const [showAppFan, setShowAppFan] = useState(false);
-  const [showMessages, setShowMessages] = useState(false);
-  const [showSettings, setShowSettings] = useState(false);
+  const [windowLabel, setWindowLabel] = useState<string>('desktop-preview');
+  const [glassTheme, setGlassTheme] = useState<'dark' | 'light'>(initialTheme);
+
+  // Interactive preview starts cleanly on the Desktop Home Screen (or requested ?demo= scene)
+  const [showSplashPreview, setShowSplashPreview] = useState(
+    demoParam ? demoParam === 'splash' : true
+  );
+  const [showCC, setShowCC] = useState(demoParam === 'control-center');
+  const [showNC, setShowNC] = useState(demoParam === 'notifications');
+  const [showWifi, setShowWifi] = useState(demoParam === 'wifi');
+  const [showSpotlight, setShowSpotlight] = useState(demoParam === 'spotlight');
+  const [showAppFan, setShowAppFan] = useState(demoParam === 'app-fan');
+  const [showMessages, setShowMessages] = useState(demoParam === 'messages');
+  const [showSettings, setShowSettings] = useState(demoParam === 'settings');
 
   useEffect(() => {
     const viewParam =
@@ -229,26 +238,28 @@ export const App: React.FC = () => {
             : 'radial-gradient(ellipse at 20% 18%, #cfe2f5 0%, transparent 54%), radial-gradient(ellipse at 84% 25%, #dce6f2 0%, transparent 50%), radial-gradient(ellipse at 50% 90%, #e4edf7 0%, transparent 54%), linear-gradient(155deg, #d7e4f2 0%, #e6eef7 55%, #f2f6fb 100%)',
       }}
     >
-      <MenuBar
-        onToggleControlCenter={() => {
-          setShowNC(false);
-          setShowWifi(false);
-          setShowCC((p) => !p);
-        }}
-        onToggleNotificationCenter={() => {
-          setShowCC(false);
-          setShowWifi(false);
-          setShowNC((p) => !p);
-        }}
-        onToggleWifi={() => {
-          setShowCC(false);
-          setShowNC(false);
-          setShowWifi((p) => !p);
-        }}
-        onToggleSpotlight={() => setShowSpotlight((p) => !p)}
-        onOpenMessages={() => setShowMessages(true)}
-        onOpenSettings={() => setShowSettings(true)}
-      />
+      <div className="h-[32px] shrink-0 w-full z-40">
+        <MenuBar
+          onToggleControlCenter={() => {
+            setShowNC(false);
+            setShowWifi(false);
+            setShowCC((p) => !p);
+          }}
+          onToggleNotificationCenter={() => {
+            setShowCC(false);
+            setShowWifi(false);
+            setShowNC((p) => !p);
+          }}
+          onToggleWifi={() => {
+            setShowCC(false);
+            setShowNC(false);
+            setShowWifi((p) => !p);
+          }}
+          onToggleSpotlight={() => setShowSpotlight((p) => !p)}
+          onOpenMessages={() => setShowMessages(true)}
+          onOpenSettings={() => setShowSettings(true)}
+        />
+      </div>
 
       <div className="relative flex-1 min-h-0 flex items-start justify-start p-4">
         <div className="w-full max-w-[460px] h-full">
@@ -345,6 +356,7 @@ export const App: React.FC = () => {
               onClick={(e) => e.stopPropagation()}
             >
               <Spotlight
+                initialQuery={demoQuery}
                 onClose={() => setShowSpotlight(false)}
                 onOpenMessages={() => {
                   setShowSpotlight(false);
@@ -367,7 +379,12 @@ export const App: React.FC = () => {
       </div>
 
       {showSplashPreview && (
-        <SplashScreen onComplete={() => setShowSplashPreview(false)} />
+        <div className="fixed inset-0 z-50">
+          <SplashScreen
+            staticPreview={demoParam === 'splash'}
+            onComplete={() => setShowSplashPreview(false)}
+          />
+        </div>
       )}
     </div>
   );

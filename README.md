@@ -10,6 +10,32 @@ Instead of stitching together half a dozen fragile customization apps, themes, a
 
 ---
 
+## Visual Demos
+
+> All screenshots and walkthroughs below are rendered with sanitized demo data (no personal hostnames, networks, contacts, or files).
+
+<p align="center">
+  <img src="docs/demos/mymacos-demo.gif" alt="mymacOS Visual Walkthrough" width="100%" />
+</p>
+
+| Dark Liquid Glass Desktop | Control Center & Live Now Playing |
+| :---: | :---: |
+| ![Dark Liquid Glass Desktop](docs/demos/01-desktop-dark.png) | ![Control Center Live Now Playing](docs/demos/02-control-center-media.png) |
+| **Curved Applications Fan Stack** | **Interactive Menu Bar Wi-Fi Popover** |
+| ![Curved Applications Fan](docs/demos/03-curved-app-fan.png) | ![Interactive Wi-Fi Popover](docs/demos/04-wifi-menu.png) |
+| **Application Search (`Alt + Space`)** | **Light Liquid Glass, Calendar & Privacy Notifications** |
+| ![Application Search](docs/demos/05-application-search.png) | ![Light Liquid Glass & Notification Center](docs/demos/06-light-glass-calendar.png) |
+
+<details>
+<summary><strong>Startup Welcome Splash Screen</strong></summary>
+<br />
+<p align="center">
+  <img src="docs/demos/07-welcome-splash.png" alt="Welcome to mymacOS Splash Screen" width="90%" />
+</p>
+</details>
+
+---
+
 ## What Makes mymacOS Different (Features Others Don't Have)
 
 Most Windows-to-macOS tools (like MyDockFinder, Seelen UI, Nexus Dock, or Rainmeter + Windhawk stacks) only reskin the taskbar or require fragile multi-tool setups, DLL injection, or manual theme patching. **mymacOS** was engineered from the ground up to solve the real day-to-day pain points of running a custom desktop shell on Windows 11:
@@ -66,7 +92,7 @@ Most Windows-to-macOS tools (like MyDockFinder, Seelen UI, Nexus Dock, or Rainme
   - **Google Messages (SMS & RCS):** Persistent native Edge WebView2 session with silent background pre-warm and live notification bridging.
   - **iMessage / Phone Link Live Sync:** Clean in-window live synced inbox experience without hijacking focus into the external Phone Link app.
   - **WhatsApp & Discord:** Persistent native WebView2 channels right beside your SMS/RCS inbox.
-- **Privacy-Safe Top-Middle Notification Banners:** Incoming messages appear cleanly at top-center showing only `Sender · Platform · Format` (e.g., `Snuffy · Google Messages · 1 Image` or `3 Text Messages`) without exposing private message content.
+- **Privacy-Safe Top-Middle Notification Banners:** Incoming messages appear cleanly at top-center showing only `Sender · Platform · Format` (e.g., `Alex Rivera · Google Messages · 1 Image` or `3 Text Messages`) without exposing private message content.
 - **Movable Mini Messages Widget:** Minimize Messages into a compact, draggable, soft-rounded floating widget so you can keep messaging while working in other apps.
 
 ### 5. Application Search (`Alt + Space`), Notification Center, Calendar & Desktop Widgets

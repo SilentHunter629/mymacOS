@@ -106,7 +106,7 @@ const MOCK_TELEMETRY: SystemTelemetry = {
   cpu_percent: 14,
   ram_used_gb: 11.4,
   ram_total_gb: 32.0,
-  gpu_name: 'NVIDIA GeForce RTX 5070 Laptop',
+  gpu_name: 'NVIDIA GeForce RTX 5070',
   gpu_percent: 18,
   gpu_temp_c: 44,
   gpu_vram_used_mb: 1640,
@@ -119,17 +119,17 @@ const MOCK_TELEMETRY: SystemTelemetry = {
   wifi_name: 'Home-WiFi-6E',
   bluetooth_enabled: true,
   dark_mode: true,
-  active_app_name: 'Finder',
+  active_app_name: 'Files',
   active_window_title: 'mymacOS Desktop',
   os_version: 'Windows 11 Pro (26H2)',
   cpu_brand: 'Intel Core Ultra 9 275HX',
   cpu_short: 'Intel Core Ultra 9',
   gpu_short: 'RTX 5070',
   gpu_vendor: 'nvidia',
-  manufacturer: 'Lenovo',
-  device_name: 'Lenovo Legion 7 16IAX10',
-  device_short_name: 'Lenovo Legion 7',
-  system_name: 'SILENTHUNTER629',
+  manufacturer: 'Workstation',
+  device_name: 'Windows 11 Workstation Pro',
+  device_short_name: 'Workstation Pro',
+  system_name: 'Workstation-Pro',
   disks: [
     { name: 'Windows SSD', mount_point: 'C:\\', used_gb: 342, total_gb: 1000 },
   ],
@@ -179,6 +179,37 @@ const MOCK_APPS: InstalledApp[] = [
   { name: 'Windows Settings', path: 'ms-settings:', category: 'System' },
 ];
 
+const DEMO_ALBUM_ART_DATA_URL =
+  'data:image/svg+xml;utf8,' +
+  encodeURIComponent(
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240">
+      <defs>
+        <linearGradient id="sky" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stop-color="#1e1b4b"/>
+          <stop offset="48%" stop-color="#6d28d9"/>
+          <stop offset="82%" stop-color="#db2777"/>
+          <stop offset="100%" stop-color="#fb7185"/>
+        </linearGradient>
+        <radialGradient id="sun" cx="50%" cy="56%" r="34%">
+          <stop offset="0%" stop-color="#fde047"/>
+          <stop offset="55%" stop-color="#fb7185"/>
+          <stop offset="100%" stop-color="#db2777" stop-opacity="0"/>
+        </radialGradient>
+      </defs>
+      <rect width="240" height="240" fill="url(#sky)"/>
+      <circle cx="120" cy="126" r="64" fill="url(#sun)"/>
+      <circle cx="52" cy="48" r="2.2" fill="#fff" opacity="0.9"/>
+      <circle cx="188" cy="42" r="1.8" fill="#fff" opacity="0.8"/>
+      <circle cx="152" cy="64" r="1.5" fill="#fff" opacity="0.75"/>
+      <circle cx="88" cy="34" r="1.4" fill="#fff" opacity="0.7"/>
+      <path d="M0 154 L36 126 L74 146 L116 116 L160 144 L204 122 L240 148 L240 240 L0 240 Z" fill="#0f172a" opacity="0.92"/>
+      <rect x="0" y="164" width="240" height="76" fill="#090d1a" opacity="0.82"/>
+      <line x1="20" y1="184" x2="220" y2="184" stroke="#38bdf8" stroke-width="1.5" opacity="0.45"/>
+      <line x1="40" y1="200" x2="200" y2="200" stroke="#f472b6" stroke-width="1.5" opacity="0.4"/>
+      <line x1="65" y1="216" x2="175" y2="216" stroke="#38bdf8" stroke-width="1.5" opacity="0.35"/>
+    </svg>`
+  );
+
 let MOCK_MEDIA_STATE: NowPlayingMedia = {
   has_session: true,
   title: 'Midnight City',
@@ -188,7 +219,7 @@ let MOCK_MEDIA_STATE: NowPlayingMedia = {
   source_id: 'SpotifyAB.SpotifyMusic',
   source_accent: '#1db954',
   is_playing: true,
-  thumbnail_data_url: null,
+  thumbnail_data_url: DEMO_ALBUM_ART_DATA_URL,
 };
 
 export async function getSystemTelemetry(): Promise<SystemTelemetry> {
@@ -548,10 +579,14 @@ export async function setAppBarReserved(reserved: boolean): Promise<boolean> {
 
 export async function getShellConfig(): Promise<ShellConfig> {
   if (!isTauriRuntime()) {
+    const themeParam =
+      typeof window !== 'undefined'
+        ? new URLSearchParams(window.location.search).get('theme')
+        : null;
     return {
       taskbar_hidden: false,
       appbar_reserved: true,
-      glass_theme: 'dark',
+      glass_theme: themeParam === 'light' ? 'light' : 'dark',
       dock_magnification: true,
       show_hw_telemetry: true,
       default_message_channel: 'google-messages',
@@ -671,7 +706,35 @@ export interface WindowsNotification {
 }
 
 export async function listWindowsNotifications(): Promise<WindowsNotification[]> {
-  if (!isTauriRuntime()) return [];
+  if (!isTauriRuntime()) {
+    const nowSec = Math.floor(Date.now() / 1000);
+    return [
+      {
+        id: 1001,
+        app: 'Google Messages',
+        title: 'Alex Rivera',
+        body: '',
+        arrival_unix_sec: nowSec - 120,
+        accent: '#0a84ff',
+        is_message: true,
+        sender: 'Alex Rivera',
+        message_format: '1 Image · 2 Text Messages',
+        message_kind: 'image',
+      },
+      {
+        id: 1002,
+        app: 'Windows Security',
+        title: 'Protection Status',
+        body: 'No threats found. All system shields active.',
+        arrival_unix_sec: nowSec - 900,
+        accent: '#30d158',
+        is_message: false,
+        sender: 'Windows Security',
+        message_format: '',
+        message_kind: '',
+      },
+    ];
+  }
   return invoke<WindowsNotification[]>('list_windows_notifications');
 }
 

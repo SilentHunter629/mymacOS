@@ -71,13 +71,15 @@ function tryEvaluateMath(expr: string): string | null {
 interface SpotlightProps {
   onClose?: () => void;
   onOpenMessages?: () => void;
+  initialQuery?: string;
 }
 
 export const Spotlight: React.FC<SpotlightProps> = ({
   onClose,
   onOpenMessages,
+  initialQuery = '',
 }) => {
-  const [query, setQuery] = useState('');
+  const [query, setQuery] = useState(initialQuery);
   const [apps, setApps] = useState<InstalledApp[]>([]);
   const [telemetry, setTelemetry] = useState<SystemTelemetry | null>(null);
   const [selectedIdx, setSelectedIdx] = useState(0);
