@@ -2359,14 +2359,18 @@ pub fn run() {
 
             // Detect real host hardware (manufacturer, Surface/Lenovo/OEM model, CPU, primary GPU, OS) on startup
             let hw_handle = handle.clone();
-            let hw_fallback_cpu = initial_cpu_brand.clone();
-            let hw_fallback_os = initial_os_ver.clone();
+            let (hw_fallback_cpu, hw_fallback_os) = app_state
+                .hardware
+                .lock()
+                .map(|h| (h.cpu_brand.clone(), h.os_version.clone()))
+                .unwrap_or_else(|_| (String::new(), "Windows".into()));
             std::thread::spawn(move || {
-                let detected = win_shell::detect_hardware_profile(&hw_fallback_cpu, &hw_fallback_os);
+                let detected =
+                    win_shell::detect_hardware_profile(&hw_fallback_cpu, &hw_fallback_os);
                 let st = hw_handle.state::<AppState>();
                 if let Ok(mut guard) = st.hardware.lock() {
                     *guard = detected;
-                }
+                };
             });
 
             // Background shell watcher:
