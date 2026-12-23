@@ -13,7 +13,8 @@ use tauri::{
 };
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
 use win_shell::{
-    ActiveAppTarget, InstalledApp, RunningWindow, StoreActionResult, StoreApp, WindowsNotification,
+    ActiveAppTarget, HardwareProfile, InstalledApp, RunningWindow, StoreActionResult, StoreApp,
+    WindowsNotification,
 };
 
 fn default_browser_name() -> String {
@@ -134,6 +135,12 @@ pub struct SystemTelemetry {
     pub active_window_title: String,
     pub os_version: String,
     pub cpu_brand: String,
+    pub cpu_short: String,
+    pub gpu_short: String,
+    pub gpu_vendor: String,
+    pub manufacturer: String,
+    pub device_name: String,
+    pub device_short_name: String,
     pub system_name: String,
     pub disks: Vec<DiskInfo>,
 }
@@ -169,6 +176,7 @@ fn webview_data_dir(name: &str) -> Option<std::path::PathBuf> {
 pub struct AppState {
     pub config: Mutex<ShellConfig>,
     pub sys: Mutex<System>,
+    pub hardware: Mutex<HardwareProfile>,
     pub menubar_hwnd: Mutex<isize>,
     pub menubar_width: Mutex<i32>,
     pub appbar_active: AtomicBool,
@@ -1538,7 +1546,7 @@ fn restore_windows_shell_defaults(state: &AppState) {
 
 #[tauri::command]
 fn get_system_telemetry(state: tauri::State<'_, AppState>) -> SystemTelemetry {
-    let (cpu_percent, ram_used_gb, ram_total_gb, cpu_brand) = {
+    let (cpu_percent, ram_used_gb, ram_total_gb, sysinfo_cpu_brand) = {
         let mut sys = state.sys.lock().unwrap();
         sys.refresh_cpu_usage();
         sys.refresh_memory();
@@ -1549,10 +1557,11 @@ fn get_system_telemetry(state: tauri::State<'_, AppState>) -> SystemTelemetry {
             .cpus()
             .first()
             .map(|c| c.brand().to_string())
-            .filter(|b| !b.is_empty())
-            .unwrap_or_else(|| "Intel Core Ultra 9".into());
+            .unwrap_or_default();
         (cpu, used, total, brand)
     };
+
+    let hw = state.hardware.lock().unwrap().clone();
 
     let disks_list = Disks::new_with_refreshed_list();
     let disks: Vec<DiskInfo> = disks_list
@@ -1578,25 +1587,37 @@ fn get_system_telemetry(state: tauri::State<'_, AppState>) -> SystemTelemetry {
         })
         .collect();
 
-    let gpu = win_shell::get_nvidia_gpu_stats();
+    let gpu = if hw.has_nvidia_gpu {
+        win_shell::get_nvidia_gpu_stats()
+    } else {
+        None
+    };
     let (battery_percent, is_charging) = win_shell::get_battery_info();
     let (active_app_name, active_window_title) = win_shell::get_active_window_info();
     let volume_percent = *state.volume_percent.lock().unwrap();
     let brightness_percent = *state.brightness_percent.lock().unwrap();
     let dark_mode = state.config.lock().unwrap().glass_theme == "dark";
 
+    let (cpu_brand, cpu_short) = if !hw.cpu_brand.is_empty() && hw.cpu_brand != "Processor" {
+        (hw.cpu_brand.clone(), hw.cpu_short.clone())
+    } else {
+        win_shell::clean_cpu_names(&sysinfo_cpu_brand)
+    };
+
+    let (gpu_name, gpu_short) = match gpu.as_ref() {
+        Some(g) if !g.name.trim().is_empty() => (g.name.clone(), win_shell::shorten_gpu_name(&g.name)),
+        _ => (hw.gpu_name.clone(), hw.gpu_short.clone()),
+    };
+
     SystemTelemetry {
         cpu_percent,
         ram_used_gb,
         ram_total_gb,
-        gpu_name: gpu
-            .as_ref()
-            .map(|g| g.name.clone())
-            .unwrap_or_else(|| "NVIDIA GeForce RTX 5070 Laptop".into()),
+        gpu_name,
         gpu_percent: gpu.as_ref().map(|g| g.util_percent).unwrap_or(0.0),
-        gpu_temp_c: gpu.as_ref().map(|g| g.temp_c).unwrap_or(42.0),
+        gpu_temp_c: gpu.as_ref().map(|g| g.temp_c).unwrap_or(0.0),
         gpu_vram_used_mb: gpu.as_ref().map(|g| g.vram_used_mb).unwrap_or(0.0),
-        gpu_vram_total_mb: gpu.as_ref().map(|g| g.vram_total_mb).unwrap_or(8192.0),
+        gpu_vram_total_mb: gpu.as_ref().map(|g| g.vram_total_mb).unwrap_or(0.0),
         battery_percent,
         is_charging,
         volume_percent,
@@ -1607,8 +1628,14 @@ fn get_system_telemetry(state: tauri::State<'_, AppState>) -> SystemTelemetry {
         dark_mode,
         active_app_name,
         active_window_title,
-        os_version: "Windows 11 Pro".into(),
+        os_version: hw.os_version,
         cpu_brand,
+        cpu_short,
+        gpu_short,
+        gpu_vendor: hw.gpu_vendor,
+        manufacturer: hw.manufacturer,
+        device_name: hw.device_name,
+        device_short_name: hw.device_short_name,
         system_name: resolve_system_name(),
         disks,
     }
@@ -2233,11 +2260,20 @@ pub fn run() {
     let mut sys = System::new_all();
     sys.refresh_all();
 
+    let initial_cpu_brand = sys
+        .cpus()
+        .first()
+        .map(|c| c.brand().to_string())
+        .unwrap_or_default();
+    let initial_os_ver = System::long_os_version().unwrap_or_else(|| "Windows".into());
+    let initial_hw = win_shell::seed_hardware_profile(&initial_cpu_brand, &initial_os_ver);
+
     let initial_cfg = load_persisted_config();
 
     let state = AppState {
         config: Mutex::new(initial_cfg),
         sys: Mutex::new(sys),
+        hardware: Mutex::new(initial_hw),
         menubar_hwnd: Mutex::new(0),
         menubar_width: Mutex::new(1920),
         appbar_active: AtomicBool::new(false),
@@ -2318,6 +2354,18 @@ pub fn run() {
                             let _ = splash.hide();
                         }
                     });
+                }
+            });
+
+            // Detect real host hardware (manufacturer, Surface/Lenovo/OEM model, CPU, primary GPU, OS) on startup
+            let hw_handle = handle.clone();
+            let hw_fallback_cpu = initial_cpu_brand.clone();
+            let hw_fallback_os = initial_os_ver.clone();
+            std::thread::spawn(move || {
+                let detected = win_shell::detect_hardware_profile(&hw_fallback_cpu, &hw_fallback_os);
+                let st = hw_handle.state::<AppState>();
+                if let Ok(mut guard) = st.hardware.lock() {
+                    *guard = detected;
                 }
             });
 

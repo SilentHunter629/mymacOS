@@ -169,7 +169,7 @@ export const MenuBar: React.FC<MenuBarProps> = ({
                 }}
                 className="w-full text-left px-2.5 py-1 rounded-[7px] hover:bg-[#0a84ff] hover:text-white transition-colors"
               >
-                About This Lenovo
+                About This {telemetry?.device_short_name || 'PC'}
               </button>
               <button
                 type="button"
@@ -297,7 +297,7 @@ export const MenuBar: React.FC<MenuBarProps> = ({
         </div>
       </div>
 
-      {/* Right: Authentic monochrome SF-style status icons */}
+      {/* Right: Expanded System Info Pill + Monochrome SF-style status icons */}
       <div className="flex items-center gap-2.5 shrink-0">
         {telemetry && (
           <button
@@ -307,10 +307,16 @@ export const MenuBar: React.FC<MenuBarProps> = ({
                 ? onToggleControlCenter()
                 : toggleShellWindow('control-center')
             }
-            className="hidden sm:inline-flex items-center text-[12px] opacity-80 hover:opacity-100 tabular-nums cursor-pointer"
-            title={`${telemetry.cpu_brand} · ${telemetry.gpu_name}`}
+            className="hidden sm:inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-white/8 hover:bg-white/14 border border-white/10 text-[11.5px] font-medium opacity-90 hover:opacity-100 tabular-nums transition-colors cursor-pointer"
+            title={`${telemetry.device_name || telemetry.device_short_name || 'This PC'} · ${telemetry.cpu_brand} · ${telemetry.gpu_name}`}
           >
-            U9 {Math.round(telemetry.cpu_percent)}% · RTX {Math.round(telemetry.gpu_temp_c)}°C
+            <span>{telemetry.cpu_short || telemetry.cpu_brand || 'CPU'}</span>
+            <span className="opacity-70">{Math.round(telemetry.cpu_percent)}%</span>
+            <span className="opacity-40">-</span>
+            <span>{telemetry.gpu_short || telemetry.gpu_name || 'GPU'}</span>
+            {telemetry.gpu_temp_c > 0 && (
+              <span className="opacity-70">{Math.round(telemetry.gpu_temp_c)}°C</span>
+            )}
           </button>
         )}
 

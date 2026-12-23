@@ -53,7 +53,7 @@ const STORAGE_KEY = 'mymacos.desktop.widgets.v1';
 
 const DEFAULT_WIDGETS: DesktopWidget[] = [
   { id: 'w-cal', kind: 'calendar', title: 'Date & Clock', size: 'small', accent: '#0a84ff' },
-  { id: 'w-hw', kind: 'hardware', title: 'Lenovo Pro', size: 'small', accent: '#30d158' },
+  { id: 'w-hw', kind: 'hardware', title: 'System', size: 'small', accent: '#30d158' },
 ];
 
 const ACCENTS = [
@@ -105,7 +105,7 @@ export const WidgetsBoard: React.FC = () => {
   const [ctxMenu, setCtxMenu] = useState<ContextMenuState | null>(null);
 
   // Custom Widget Builder state
-  const [customTitle, setCustomTitle] = useState('My Lenovo Card');
+  const [customTitle, setCustomTitle] = useState('My System Card');
   const [customSize, setCustomSize] = useState<'small' | 'wide'>('small');
   const [customAccent, setCustomAccent] = useState('#0a84ff');
   const [customMetrics, setCustomMetrics] = useState<CustomMetricKey[]>(['cpu', 'gpu', 'battery']);
@@ -194,7 +194,12 @@ export const WidgetsBoard: React.FC = () => {
   const addPreset = (kind: Exclude<BuiltinWidgetKind, 'custom'>) => {
     const map: Record<Exclude<BuiltinWidgetKind, 'custom'>, Omit<DesktopWidget, 'id'>> = {
       calendar: { kind: 'calendar', title: 'Date & Clock', size: 'small', accent: '#0a84ff' },
-      hardware: { kind: 'hardware', title: 'Lenovo Pro', size: 'small', accent: '#30d158' },
+      hardware: {
+        kind: 'hardware',
+        title: telemetry?.device_short_name || 'System',
+        size: 'small',
+        accent: '#30d158',
+      },
       battery: { kind: 'battery', title: 'Battery', size: 'small', accent: '#30d158' },
       storage: { kind: 'storage', title: 'Local Storage', size: 'small', accent: '#5e5ce6' },
       notes: {
@@ -272,19 +277,21 @@ export const WidgetsBoard: React.FC = () => {
         );
       case 'cpu':
         return (
-          <div key={key} className="flex justify-between text-[12px]">
-            <span className="opacity-65">Core Ultra 9</span>
-            <span className="font-mono tabular-nums">
-              {Math.round(telemetry?.cpu_percent ?? 14)}%
+          <div key={key} className="flex justify-between gap-2 text-[12px]">
+            <span className="opacity-65 truncate">{telemetry?.cpu_short || 'CPU'}</span>
+            <span className="font-mono tabular-nums shrink-0">
+              {Math.round(telemetry?.cpu_percent ?? 0)}%
             </span>
           </div>
         );
       case 'gpu':
         return (
-          <div key={key} className="flex justify-between text-[12px]">
-            <span className="opacity-65">RTX 5070</span>
-            <span className="font-mono tabular-nums">
-              {Math.round(telemetry?.gpu_percent ?? 18)}% · {Math.round(telemetry?.gpu_temp_c ?? 44)}°C
+          <div key={key} className="flex justify-between gap-2 text-[12px]">
+            <span className="opacity-65 truncate">{telemetry?.gpu_short || 'GPU'}</span>
+            <span className="font-mono tabular-nums shrink-0">
+              {telemetry && telemetry.gpu_temp_c > 0
+                ? `${Math.round(telemetry.gpu_percent)}% · ${Math.round(telemetry.gpu_temp_c)}°C`
+                : 'Active'}
             </span>
           </div>
         );
@@ -373,14 +380,20 @@ export const WidgetsBoard: React.FC = () => {
 
             {w.kind === 'hardware' && (
               <div className="space-y-1.5">
-                <div className="flex items-center justify-between text-[12px] font-semibold">
-                  <span className="flex items-center gap-1.5">
-                    <Cpu className="w-3.5 h-3.5" style={{ color: w.accent }} />
-                    {w.title}
+                <div className="flex items-center justify-between gap-1.5 text-[12px] font-semibold">
+                  <span className="flex items-center gap-1.5 min-w-0">
+                    <Cpu className="w-3.5 h-3.5 shrink-0" style={{ color: w.accent }} />
+                    <span className="truncate">
+                      {w.title === 'Lenovo Pro' || w.title === 'System' || w.title === 'This PC'
+                        ? telemetry?.device_short_name || 'System'
+                        : w.title}
+                    </span>
                   </span>
-                  <span className="font-mono text-[11px] opacity-70">
-                    {Math.round(telemetry?.gpu_temp_c ?? 44)}°C
-                  </span>
+                  {telemetry && telemetry.gpu_temp_c > 0 && (
+                    <span className="font-mono text-[11px] opacity-70 shrink-0">
+                      {Math.round(telemetry.gpu_temp_c)}°C
+                    </span>
+                  )}
                 </div>
                 {renderMetricRow('cpu')}
                 {renderMetricRow('gpu')}
@@ -646,7 +659,7 @@ export const WidgetsBoard: React.FC = () => {
                 {(
                   [
                     ['calendar', 'Date & Clock', Calendar],
-                    ['hardware', 'CPU & RTX 5070', Cpu],
+                    ['hardware', `${telemetry?.cpu_short || 'CPU'} & ${telemetry?.gpu_short || 'GPU'}`, Cpu],
                     ['battery', 'Battery & Power', Battery],
                     ['storage', 'Local Drives (C:)', HardDrive],
                     ['notes', 'Quick Notes', StickyNote],
@@ -690,8 +703,8 @@ export const WidgetsBoard: React.FC = () => {
                     {(
                       [
                         ['clock', 'Clock'],
-                        ['cpu', 'Core Ultra 9'],
-                        ['gpu', 'RTX 5070'],
+                        ['cpu', telemetry?.cpu_short || 'CPU'],
+                        ['gpu', telemetry?.gpu_short || 'GPU'],
                         ['ram', 'Memory'],
                         ['battery', 'Battery'],
                         ['disk', 'Disk (C:)'],

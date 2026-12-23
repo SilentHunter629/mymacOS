@@ -9,6 +9,7 @@ import {
   Zap,
 } from 'lucide-react';
 import {
+  getSystemTelemetry,
   hideCurrentWindow,
   InstalledApp,
   launchApp,
@@ -16,6 +17,7 @@ import {
   openMessageChannel,
   runSystemAction,
   storeOpenMicrosoftPage,
+  SystemTelemetry,
   toggleShellWindow,
 } from '../lib/tauriBridge';
 
@@ -55,12 +57,14 @@ export const Spotlight: React.FC<SpotlightProps> = ({
 }) => {
   const [query, setQuery] = useState('');
   const [apps, setApps] = useState<InstalledApp[]>([]);
+  const [telemetry, setTelemetry] = useState<SystemTelemetry | null>(null);
   const [selectedIdx, setSelectedIdx] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     inputRef.current?.focus();
     listInstalledApps().then(setApps).catch(() => {});
+    getSystemTelemetry().then(setTelemetry).catch(() => {});
   }, []);
 
   const dismiss = () => {
@@ -133,7 +137,7 @@ export const Spotlight: React.FC<SpotlightProps> = ({
       },
       {
         id: 'cmd-sleep',
-        title: 'Sleep Lenovo',
+        title: `Sleep ${telemetry?.device_short_name || 'PC'}`,
         subtitle: 'System Action · Suspend',
         kind: 'command',
         run: () => {
@@ -142,19 +146,24 @@ export const Spotlight: React.FC<SpotlightProps> = ({
         },
       },
       {
-        id: 'cmd-nvidia',
-        title: 'NVIDIA RTX 5070 Control',
+        id: 'cmd-gpu',
+        title:
+          telemetry?.gpu_vendor === 'nvidia'
+            ? `NVIDIA ${telemetry?.gpu_short || 'GPU'} Control`
+            : `${telemetry?.gpu_short || 'Display'} & Graphics Settings`,
         subtitle: 'Graphics & Display Settings',
         kind: 'command',
         run: () => {
           dismiss();
-          runSystemAction('nvidia_panel');
+          runSystemAction(
+            telemetry?.gpu_vendor === 'nvidia' ? 'nvidia_panel' : 'display_settings'
+          );
         },
       },
       {
         id: 'cmd-taskmgr',
-        title: 'Activity Monitor (Task Manager)',
-        subtitle: 'Inspect CPU, RAM & RTX 5070 usage',
+        title: 'Task Manager',
+        subtitle: `Inspect ${telemetry?.cpu_short || 'CPU'}, RAM & ${telemetry?.gpu_short || 'GPU'} usage`,
         kind: 'command',
         run: () => {
           dismiss();
@@ -162,7 +171,7 @@ export const Spotlight: React.FC<SpotlightProps> = ({
         },
       },
     ],
-    []
+    [telemetry]
   );
 
   const results = useMemo<SpotlightResult[]>(() => {

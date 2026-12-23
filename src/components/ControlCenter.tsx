@@ -205,13 +205,17 @@ export const ControlCenter: React.FC<ControlCenterProps> = ({
           </div>
         </div>
 
-        {/* Subtle Lenovo Hardware Telemetry Row */}
-        <div className="rounded-[16px] px-3 py-2.5 liquid-pill flex items-center justify-between">
-          <span className="opacity-70">Lenovo Pro</span>
-          <span className="font-mono text-[11.5px] tabular-nums opacity-90">
-            U9 {Math.round(telemetry?.cpu_percent ?? 14)}% · RTX{' '}
-            {Math.round(telemetry?.gpu_percent ?? 18)}% ·{' '}
-            {Math.round(telemetry?.gpu_temp_c ?? 44)}°C
+        {/* Dynamic Host Hardware Telemetry Row */}
+        <div className="rounded-[16px] px-3 py-2.5 liquid-pill flex items-center justify-between gap-2">
+          <span className="opacity-70 truncate">
+            {telemetry?.device_short_name || 'This PC'}
+          </span>
+          <span className="font-mono text-[11px] tabular-nums opacity-90 shrink-0">
+            {telemetry?.cpu_short || 'CPU'} {Math.round(telemetry?.cpu_percent ?? 0)}% ·{' '}
+            {telemetry?.gpu_short || 'GPU'}
+            {telemetry && telemetry.gpu_temp_c > 0
+              ? ` ${Math.round(telemetry.gpu_temp_c)}°C`
+              : ''}
           </span>
         </div>
       </div>

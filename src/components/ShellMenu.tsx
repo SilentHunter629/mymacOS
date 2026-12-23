@@ -15,6 +15,7 @@ import {
 import {
   forceStopShell,
   getShellConfig,
+  getSystemTelemetry,
   hideCurrentWindow,
   isTauriRuntime,
   quitShell,
@@ -25,11 +26,22 @@ import {
 
 export const ShellMenu: React.FC = () => {
   const [lowBatteryMode, setLowBatteryModeState] = useState(false);
+  const [deviceLabel, setDeviceLabel] = useState<string>('PC');
 
   useEffect(() => {
+    let active = true;
     const sync = () => {
       getShellConfig()
-        .then((c) => setLowBatteryModeState(Boolean(c.low_battery_mode)))
+        .then((c) => {
+          if (active) setLowBatteryModeState(Boolean(c.low_battery_mode));
+        })
+        .catch(() => {});
+      getSystemTelemetry()
+        .then((t) => {
+          if (active && t.device_short_name) {
+            setDeviceLabel(t.device_short_name);
+          }
+        })
         .catch(() => {});
     };
     sync();
@@ -38,19 +50,20 @@ export const ShellMenu: React.FC = () => {
     let unlisten: (() => void) | null = null;
     if (isTauriRuntime()) {
       listen<boolean>('low-battery-mode', (e) => {
-        setLowBatteryModeState(Boolean(e.payload));
+        if (active) setLowBatteryModeState(Boolean(e.payload));
       })
         .then((fn) => {
-          unlisten = fn;
+          if (active) unlisten = fn;
+          else fn();
         })
         .catch(() => {});
     }
     return () => {
+      active = false;
       window.removeEventListener('focus', sync);
       if (unlisten) unlisten();
     };
   }, []);
-
   const openWin = async (label: string) => {
     await hideCurrentWindow();
     await toggleShellWindow(label);
@@ -77,7 +90,7 @@ export const ShellMenu: React.FC = () => {
           className="w-full text-left px-2.5 py-1.5 rounded-[8px] hover:bg-[#0a84ff] hover:text-white transition-colors flex items-center gap-2 cursor-pointer"
         >
           <Info className="w-3.5 h-3.5 shrink-0 opacity-80" />
-          <span>About This Lenovo</span>
+          <span className="truncate">About This {deviceLabel}</span>
         </button>
 
         <button

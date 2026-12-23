@@ -72,7 +72,7 @@ const SECTIONS: SettingsSection[] = [
   { id: 'bluetooth', label: 'Bluetooth & Devices', badgeColor: '#007aff', icon: Bluetooth },
   { id: 'appearance', label: 'Appearance', badgeColor: '#5e5ce6', icon: Palette },
   { id: 'widgets', label: 'Desktop & Widgets', badgeColor: '#0284c7', icon: LayoutGrid },
-  { id: 'displays', label: 'Displays & RTX', badgeColor: '#30d158', icon: Monitor },
+  { id: 'displays', label: 'Displays & GPU', badgeColor: '#30d158', icon: Monitor },
   { id: 'sound', label: 'Sound', badgeColor: '#ff375f', icon: Volume2 },
   { id: 'battery', label: 'Battery & Power', badgeColor: '#34c759', icon: Battery },
   { id: 'messages', label: 'Messages & Phone', badgeColor: '#28c840', icon: MessageSquare },
@@ -97,7 +97,7 @@ export const SettingsApp: React.FC<SettingsAppProps> = ({ onClose, onThemeChange
   const [powerMode, setPowerMode] = useState<'efficiency' | 'balanced' | 'performance'>('balanced');
 
   // Custom Widget Builder inside Settings -> Desktop & Widgets
-  const [cwTitle, setCwTitle] = useState('My Lenovo Card');
+  const [cwTitle, setCwTitle] = useState('My System Card');
   const [cwSize, setCwSize] = useState<'small' | 'wide'>('small');
   const [cwAccent, setCwAccent] = useState('#0a84ff');
   const [cwMetrics, setCwMetrics] = useState<CustomMetricKey[]>(['cpu', 'gpu', 'battery']);
@@ -127,7 +127,12 @@ export const SettingsApp: React.FC<SettingsAppProps> = ({ onClose, onThemeChange
   const addSystemWidget = (kind: Exclude<BuiltinWidgetKind, 'custom'>) => {
     const presets: Record<Exclude<BuiltinWidgetKind, 'custom'>, Omit<DesktopWidget, 'id'>> = {
       calendar: { kind: 'calendar', title: 'Date & Clock', size: 'small', accent: '#0a84ff' },
-      hardware: { kind: 'hardware', title: 'Lenovo Pro', size: 'small', accent: '#30d158' },
+      hardware: {
+        kind: 'hardware',
+        title: telemetry?.device_short_name || 'System',
+        size: 'small',
+        accent: '#30d158',
+      },
       battery: { kind: 'battery', title: 'Battery', size: 'small', accent: '#30d158' },
       storage: { kind: 'storage', title: 'Storage (C:)', size: 'small', accent: '#5e5ce6' },
       notes: {
@@ -233,15 +238,19 @@ export const SettingsApp: React.FC<SettingsAppProps> = ({ onClose, onThemeChange
             </div>
           </div>
 
-          {/* User / Lenovo PC Profile Card */}
+          {/* User / Host PC Profile Card */}
           <div className="px-3 pb-2.5 shrink-0">
             <div className="p-2 rounded-xl bg-white/8 border border-white/10 flex items-center gap-2.5">
               <div className="w-8 h-8 rounded-full bg-gradient-to-br from-sky-400 to-blue-600 flex items-center justify-center text-white text-[12px] font-semibold shrink-0">
                 PC
               </div>
               <div className="min-w-0 leading-tight">
-                <div className="text-[12.5px] font-semibold truncate">Lenovo Pro</div>
-                <div className="text-[10.5px] opacity-60 truncate">Windows 11 Pro</div>
+                <div className="text-[12.5px] font-semibold truncate">
+                  {telemetry?.device_short_name || 'This PC'}
+                </div>
+                <div className="text-[10.5px] opacity-60 truncate">
+                  {telemetry?.os_version || 'Windows'}
+                </div>
               </div>
             </div>
           </div>
@@ -290,18 +299,22 @@ export const SettingsApp: React.FC<SettingsAppProps> = ({ onClose, onThemeChange
             {section === 'general' && (
               <>
                 <div className="rounded-2xl p-4 liquid-pill space-y-2.5">
-                  <div className="font-semibold text-[13.5px]">About This Lenovo</div>
+                  <div className="font-semibold text-[13.5px]">
+                    About This {telemetry?.device_short_name || 'PC'}
+                  </div>
                   <div className="grid grid-cols-2 gap-y-1.5 text-[12px]">
+                    <span className="opacity-65">Device</span>
+                    <span className="text-right font-medium">{telemetry?.device_name || 'Windows PC'}</span>
                     <span className="opacity-65">System Name</span>
                     <span className="text-right font-medium">{telemetry?.system_name || 'Windows PC'}</span>
                     <span className="opacity-65">Processor</span>
-                    <span className="text-right font-medium">{telemetry?.cpu_brand || 'Intel Core Ultra 9'}</span>
+                    <span className="text-right font-medium">{telemetry?.cpu_brand || 'Processor'}</span>
                     <span className="opacity-65">Graphics</span>
-                    <span className="text-right font-medium">{telemetry?.gpu_name || 'NVIDIA GeForce RTX 5070 Laptop'}</span>
+                    <span className="text-right font-medium">{telemetry?.gpu_name || 'Graphics'}</span>
                     <span className="opacity-65">Memory</span>
-                    <span className="text-right font-medium">{(telemetry?.ram_total_gb ?? 32).toFixed(0)} GB</span>
+                    <span className="text-right font-medium">{(telemetry?.ram_total_gb ?? 16).toFixed(0)} GB</span>
                     <span className="opacity-65">Operating System</span>
-                    <span className="text-right font-medium">{telemetry?.os_version || 'Windows 11 Pro'}</span>
+                    <span className="text-right font-medium">{telemetry?.os_version || 'Windows'}</span>
                   </div>
                 </div>
 
@@ -352,7 +365,9 @@ export const SettingsApp: React.FC<SettingsAppProps> = ({ onClose, onThemeChange
                 <div className="rounded-2xl p-3.5 liquid-pill flex items-center justify-between">
                   <div>
                     <div className="font-semibold">Windows Update</div>
-                    <div className="text-[11.5px] opacity-65">Check for Windows 11 Pro &amp; Lenovo drivers</div>
+                    <div className="text-[11.5px] opacity-65">
+                      Check for {telemetry?.os_version || 'Windows'} &amp; {telemetry?.manufacturer || 'system'} drivers
+                    </div>
                   </div>
                   <button
                     type="button"
@@ -629,7 +644,7 @@ export const SettingsApp: React.FC<SettingsAppProps> = ({ onClose, onThemeChange
                     {(
                       [
                         ['calendar', 'Date & Clock'],
-                        ['hardware', 'CPU & RTX'],
+                        ['hardware', 'CPU & GPU'],
                         ['battery', 'Battery'],
                         ['storage', 'Storage (C:)'],
                         ['notes', 'Quick Notes'],
@@ -678,8 +693,8 @@ export const SettingsApp: React.FC<SettingsAppProps> = ({ onClose, onThemeChange
                     {(
                       [
                         ['clock', 'Clock'],
-                        ['cpu', 'Core Ultra 9'],
-                        ['gpu', 'RTX 5070'],
+                        ['cpu', telemetry?.cpu_short || 'CPU'],
+                        ['gpu', telemetry?.gpu_short || 'GPU'],
                         ['ram', 'Memory'],
                         ['battery', 'Battery'],
                         ['disk', 'Disk (C:)'],
@@ -843,7 +858,7 @@ export const SettingsApp: React.FC<SettingsAppProps> = ({ onClose, onThemeChange
               </div>
             )}
 
-            {/* 6. DISPLAYS & RTX 5070 */}
+            {/* 6. DISPLAYS & GPU */}
             {section === 'displays' && (
               <div className="space-y-3">
                 <div className="rounded-2xl p-4 liquid-pill space-y-2">
@@ -869,14 +884,21 @@ export const SettingsApp: React.FC<SettingsAppProps> = ({ onClose, onThemeChange
                 </div>
                 <div className="rounded-2xl p-4 liquid-pill space-y-2">
                   <div className="font-semibold">
-                    {telemetry?.gpu_name || 'NVIDIA GeForce RTX 5070 Laptop'}
+                    {telemetry?.gpu_name || 'Graphics Processor'}
                   </div>
-                  <div className="text-[12px] opacity-70">
-                    Load: {Math.round(telemetry?.gpu_percent ?? 18)}% · Temp:{' '}
-                    {Math.round(telemetry?.gpu_temp_c ?? 44)}°C · VRAM:{' '}
-                    {Math.round(telemetry?.gpu_vram_used_mb ?? 1640)} /{' '}
-                    {Math.round(telemetry?.gpu_vram_total_mb ?? 8192)} MB
-                  </div>
+                  {telemetry && (telemetry.gpu_temp_c > 0 || telemetry.gpu_vram_total_mb > 0) ? (
+                    <div className="text-[12px] opacity-70">
+                      Load: {Math.round(telemetry.gpu_percent)}%
+                      {telemetry.gpu_temp_c > 0 ? ` · Temp: ${Math.round(telemetry.gpu_temp_c)}°C` : ''}
+                      {telemetry.gpu_vram_total_mb > 0
+                        ? ` · VRAM: ${Math.round(telemetry.gpu_vram_used_mb)} / ${Math.round(telemetry.gpu_vram_total_mb)} MB`
+                        : ''}
+                    </div>
+                  ) : (
+                    <div className="text-[12px] opacity-70">
+                      Active system graphics adapter on {telemetry?.device_short_name || 'this PC'}
+                    </div>
+                  )}
                   <div className="flex gap-2 pt-1">
                     <button
                       type="button"
@@ -885,13 +907,15 @@ export const SettingsApp: React.FC<SettingsAppProps> = ({ onClose, onThemeChange
                     >
                       Resolution &amp; HDR
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => runSystemAction('nvidia_panel')}
-                      className="px-3 py-1.5 rounded-lg bg-[#0a84ff] text-white cursor-pointer"
-                    >
-                      NVIDIA Control Panel
-                    </button>
+                    {telemetry?.gpu_vendor === 'nvidia' && (
+                      <button
+                        type="button"
+                        onClick={() => runSystemAction('nvidia_panel')}
+                        className="px-3 py-1.5 rounded-lg bg-[#0a84ff] text-white cursor-pointer"
+                      >
+                        NVIDIA Control Panel
+                      </button>
+                    )}
                   </div>
                 </div>
               </div>

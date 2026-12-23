@@ -28,6 +28,12 @@ export interface SystemTelemetry {
   active_window_title: string;
   os_version: string;
   cpu_brand: string;
+  cpu_short?: string;
+  gpu_short?: string;
+  gpu_vendor?: string;
+  manufacturer?: string;
+  device_name?: string;
+  device_short_name?: string;
   system_name?: string;
   disks: DiskInfo[];
 }
@@ -87,8 +93,14 @@ const MOCK_TELEMETRY: SystemTelemetry = {
   dark_mode: true,
   active_app_name: 'Finder',
   active_window_title: 'mymacOS Desktop',
-  os_version: 'Windows 11 Pro (24H2)',
-  cpu_brand: 'Intel Core Ultra 9',
+  os_version: 'Windows 11 Pro (26H2)',
+  cpu_brand: 'Intel Core Ultra 9 275HX',
+  cpu_short: 'Intel Core Ultra 9',
+  gpu_short: 'RTX 5070',
+  gpu_vendor: 'nvidia',
+  manufacturer: 'Lenovo',
+  device_name: 'Lenovo Legion 7 16IAX10',
+  device_short_name: 'Lenovo Legion 7',
   system_name: 'SILENTHUNTER629',
   disks: [
     { name: 'Windows SSD', mount_point: 'C:\\', used_gb: 342, total_gb: 1000 },

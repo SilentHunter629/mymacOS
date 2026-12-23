@@ -1,4 +1,358 @@
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct HardwareProfile {
+    pub manufacturer: String,
+    pub device_name: String,
+    pub device_short_name: String,
+    pub cpu_brand: String,
+    pub cpu_short: String,
+    pub gpu_name: String,
+    pub gpu_short: String,
+    pub gpu_vendor: String,
+    pub os_version: String,
+    pub has_nvidia_gpu: bool,
+}
+
+fn is_placeholder_hw_str(s: &str) -> bool {
+    let lower = s.trim().to_lowercase();
+    lower.is_empty()
+        || lower == "none"
+        || lower == "invalid"
+        || lower == "n/a"
+        || lower == "unknown"
+        || lower.contains("to be filled by o.e.m")
+        || lower.contains("default string")
+        || lower.contains("system product name")
+        || lower.contains("system manufacturer")
+        || lower == "o.e.m."
+        || lower == "oem"
+}
+
+fn clean_manufacturer(raw: &str) -> String {
+    if is_placeholder_hw_str(raw) {
+        return String::new();
+    }
+    let t = raw.trim();
+    let lower = t.to_lowercase();
+    if lower.contains("lenovo") {
+        "Lenovo".into()
+    } else if lower.contains("microsoft") {
+        "Microsoft".into()
+    } else if lower.contains("dell") {
+        "Dell".into()
+    } else if lower.contains("hewlett-packard") || lower == "hp" || lower.starts_with("hp ") {
+        "HP".into()
+    } else if lower.contains("asus") {
+        "ASUS".into()
+    } else if lower.contains("micro-star") || lower == "msi" || lower.starts_with("msi ") {
+        "MSI".into()
+    } else if lower.contains("acer") {
+        "Acer".into()
+    } else if lower.contains("razer") {
+        "Razer".into()
+    } else if lower.contains("samsung") {
+        "Samsung".into()
+    } else if lower.contains("gigabyte") {
+        "Gigabyte".into()
+    } else if lower.contains("lg electronics") {
+        "LG".into()
+    } else if lower.contains("framework") {
+        "Framework".into()
+    } else {
+        t.to_string()
+    }
+}
+
+fn looks_like_sku(s: &str) -> bool {
+    let t = s.trim();
+    if t.is_empty() || t.contains(' ') || t.len() > 14 {
+        return false;
+    }
+    let has_digit = t.chars().any(|c| c.is_ascii_digit());
+    let has_alpha = t.chars().any(|c| c.is_ascii_alphabetic());
+    has_digit && has_alpha
+}
+
+fn trim_trailing_oem_code(name: &str) -> String {
+    let words: Vec<&str> = name.split_whitespace().collect();
+    if words.len() >= 3 {
+        if let Some(last) = words.last() {
+            let has_digit = last.chars().any(|c| c.is_ascii_digit());
+            let has_upper = last.chars().any(|c| c.is_ascii_uppercase());
+            let all_alnum = last.chars().all(|c| c.is_ascii_alphanumeric() || c == '-');
+            if all_alnum && last.len() >= 4 && has_digit && (has_upper || last.chars().all(|c| c.is_ascii_digit())) {
+                let candidate = words[..words.len() - 1].join(" ");
+                if candidate.len() >= 6 {
+                    return candidate;
+                }
+            }
+        }
+    }
+    name.to_string()
+}
+
+pub fn build_device_names(manufacturer_raw: &str, model_raw: &str, family_raw: &str) -> (String, String, String) {
+    let mfr = clean_manufacturer(manufacturer_raw);
+    let model = if is_placeholder_hw_str(model_raw) {
+        ""
+    } else {
+        model_raw.trim()
+    };
+    let family = if is_placeholder_hw_str(family_raw) {
+        ""
+    } else {
+        family_raw.trim()
+    };
+
+    let chosen_model = if !model.is_empty() && looks_like_sku(model) && !family.is_empty() {
+        family
+    } else if !model.is_empty() {
+        model
+    } else if !family.is_empty() {
+        family
+    } else {
+        ""
+    };
+
+    let full_name = if chosen_model.is_empty() {
+        if !mfr.is_empty() {
+            format!("{mfr} PC")
+        } else {
+            "Windows PC".into()
+        }
+    } else if chosen_model.to_lowercase().starts_with("surface") {
+        chosen_model.to_string()
+    } else if !mfr.is_empty()
+        && !chosen_model.to_lowercase().starts_with(&mfr.to_lowercase())
+    {
+        format!("{mfr} {chosen_model}")
+    } else {
+        chosen_model.to_string()
+    };
+
+    let mut short_name = trim_trailing_oem_code(&full_name);
+    if short_name.ends_with(" Edition") {
+        short_name = short_name.trim_end_matches(" Edition").trim().to_string();
+    }
+    if short_name.len() > 26 {
+        short_name = short_name.chars().take(26).collect::<String>().trim().to_string();
+    }
+
+    (
+        if mfr.is_empty() { "Windows".into() } else { mfr },
+        full_name,
+        short_name,
+    )
+}
+
+pub fn clean_cpu_names(raw: &str) -> (String, String) {
+    let mut cleaned = raw
+        .replace("(R)", "")
+        .replace("(TM)", "")
+        .replace("(tm)", "")
+        .replace("(r)", "")
+        .replace("(C)", "");
+    if let Some(idx) = cleaned.find(" @ ") {
+        cleaned.truncate(idx);
+    }
+    if let Some(idx) = cleaned.to_lowercase().find(" with radeon") {
+        cleaned.truncate(idx);
+    }
+    if let Some(idx) = cleaned.to_lowercase().find(" - qualcomm") {
+        cleaned.truncate(idx);
+    }
+    let cleaned = cleaned
+        .split_whitespace()
+        .filter(|w| !w.eq_ignore_ascii_case("cpu") && !w.eq_ignore_ascii_case("processor"))
+        .collect::<Vec<_>>()
+        .join(" ");
+
+    if cleaned.is_empty() {
+        return ("Processor".into(), "CPU".into());
+    }
+
+    let lower = cleaned.to_lowercase();
+    let words: Vec<&str> = cleaned.split_whitespace().collect();
+    let short = if lower.contains("intel core ultra") && words.len() >= 4 {
+        words[..4].join(" ")
+    } else if lower.contains("intel core i") && words.len() >= 3 {
+        let tier = words[2].split('-').next().unwrap_or(words[2]);
+        format!("Intel Core {tier}")
+    } else if lower.contains("snapdragon x elite") {
+        "Snapdragon X Elite".into()
+    } else if lower.contains("snapdragon x plus") {
+        "Snapdragon X Plus".into()
+    } else if lower.starts_with("amd ryzen ai ") && words.len() >= 4 {
+        words[..4].join(" ")
+    } else if lower.starts_with("amd ryzen ") && words.len() >= 3 {
+        words[..3].join(" ")
+    } else if words.len() > 4 {
+        words[..4].join(" ")
+    } else {
+        cleaned.clone()
+    };
+
+    (cleaned, short)
+}
+
+pub fn pick_primary_gpu(gpus: &[String]) -> (String, String, String, bool) {
+    let mut best_score: i32 = -1;
+    let mut best_raw = String::new();
+    let mut best_vendor = "other".to_string();
+    let mut has_nvidia = false;
+
+    for g in gpus {
+        let cleaned = g
+            .replace("(R)", "")
+            .replace("(TM)", "")
+            .replace("(tm)", "")
+            .replace("(r)", "")
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
+        if cleaned.is_empty() {
+            continue;
+        }
+        let lower = cleaned.to_lowercase();
+        if lower.contains("microsoft basic")
+            || lower.contains("remote display")
+            || lower.contains("parsec")
+            || lower.contains("virtual display")
+            || lower.contains("meta virtual")
+            || lower.contains("citrix")
+        {
+            continue;
+        }
+
+        let (score, vendor) = if lower.contains("nvidia") {
+            has_nvidia = true;
+            if lower.contains("rtx") || lower.contains("gtx") || lower.contains("quadro") {
+                (100, "nvidia")
+            } else {
+                (92, "nvidia")
+            }
+        } else if lower.contains("radeon rx") || lower.contains("radeon pro") {
+            (90, "amd")
+        } else if lower.contains("intel") && lower.contains("arc") {
+            (80, "intel")
+        } else if lower.contains("adreno") || lower.contains("qualcomm") {
+            (65, "qualcomm")
+        } else if lower.contains("iris") {
+            (58, "intel")
+        } else if lower.contains("radeon") || lower.contains("amd") {
+            (55, "amd")
+        } else if lower.contains("intel") {
+            (50, "intel")
+        } else {
+            (40, "other")
+        };
+
+        if score > best_score {
+            best_score = score;
+            best_raw = cleaned;
+            best_vendor = vendor.to_string();
+        }
+    }
+
+    if best_raw.is_empty() {
+        return ("Integrated Graphics".into(), "GPU".into(), "other".into(), false);
+    }
+
+    let short = shorten_gpu_name(&best_raw);
+    (best_raw, short, best_vendor, has_nvidia)
+}
+
+pub fn shorten_gpu_name(raw: &str) -> String {
+    let cleaned = raw
+        .replace("(R)", "")
+        .replace("(TM)", "")
+        .replace("Laptop GPU", "")
+        .replace("Desktop GPU", "")
+        .replace("Series", "")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+
+    let lower = cleaned.to_lowercase();
+    if let Some(pos) = lower.find("rtx ") {
+        let tail = cleaned[pos..].trim();
+        let parts: Vec<&str> = tail.split_whitespace().take(3).collect();
+        return parts.join(" ");
+    }
+    if let Some(pos) = lower.find("gtx ") {
+        let tail = cleaned[pos..].trim();
+        let parts: Vec<&str> = tail.split_whitespace().take(3).collect();
+        return parts.join(" ");
+    }
+    if let Some(pos) = lower.find("rx ") {
+        let tail = cleaned[pos..].trim();
+        let parts: Vec<&str> = tail.split_whitespace().take(3).collect();
+        return format!("Radeon {}", parts.join(" "));
+    }
+    if let Some(pos) = lower.find("adreno") {
+        let tail = cleaned[pos..]
+            .replace("GPU", "")
+            .split_whitespace()
+            .take(2)
+            .collect::<Vec<_>>()
+            .join(" ");
+        if !tail.is_empty() {
+            return tail;
+        }
+    }
+    if lower.contains("intel") && lower.contains("arc") {
+        return "Intel Arc".into();
+    }
+    if lower.contains("iris") && lower.contains("xe") {
+        return "Intel Iris Xe".into();
+    }
+    if lower.contains("uhd graphics") {
+        return "Intel UHD".into();
+    }
+    if lower.contains("intel") && lower.contains("graphics") {
+        return "Intel Graphics".into();
+    }
+    if lower.contains("radeon") && lower.contains("graphics") {
+        return "AMD Radeon".into();
+    }
+
+    let compact = cleaned
+        .replace("NVIDIA GeForce ", "")
+        .replace("NVIDIA ", "")
+        .replace("Qualcomm ", "")
+        .replace(" GPU", "")
+        .trim()
+        .to_string();
+    let words: Vec<&str> = compact.split_whitespace().take(3).collect();
+    if words.is_empty() {
+        "GPU".into()
+    } else {
+        words.join(" ")
+    }
+}
+
+pub fn seed_hardware_profile(raw_cpu: &str, raw_os: &str) -> HardwareProfile {
+    let (cpu_brand, cpu_short) = clean_cpu_names(raw_cpu);
+    let os_clean = raw_os.trim().trim_start_matches("Microsoft ").trim();
+    let os_version = if os_clean.is_empty() {
+        "Windows".into()
+    } else {
+        os_clean.to_string()
+    };
+    HardwareProfile {
+        manufacturer: "Windows".into(),
+        device_name: "Windows PC".into(),
+        device_short_name: "This PC".into(),
+        cpu_brand,
+        cpu_short,
+        gpu_name: "Graphics".into(),
+        gpu_short: "GPU".into(),
+        gpu_vendor: "other".into(),
+        os_version,
+        has_nvidia_gpu: false,
+    }
+}
 
 #[derive(Debug, Clone, Serialize)]
 pub struct RunningWindow {
@@ -77,8 +431,9 @@ pub enum ForegroundSurface {
 #[cfg(target_os = "windows")]
 mod platform {
     use super::{
-        ActiveAppTarget, ForegroundSurface, GpuTelemetry, InstalledApp, RunningWindow,
-        StoreActionResult, StoreApp, WindowsNotification,
+        build_device_names, clean_cpu_names, pick_primary_gpu, seed_hardware_profile,
+        ActiveAppTarget, ForegroundSurface, GpuTelemetry, HardwareProfile, InstalledApp,
+        RunningWindow, StoreActionResult, StoreApp, WindowsNotification,
     };
     use std::collections::HashMap;
     use std::ffi::{CStr, CString, OsStr};
@@ -2156,13 +2511,120 @@ mod platform {
         }
         results
     }
+
+    pub fn detect_hardware_profile(fallback_cpu: &str, fallback_os: &str) -> HardwareProfile {
+        let mut profile = seed_hardware_profile(fallback_cpu, fallback_os);
+
+        let script = r#"
+$cs = Get-CimInstance Win32_ComputerSystem -ErrorAction SilentlyContinue
+$bios = Get-ItemProperty 'HKLM:\HARDWARE\DESCRIPTION\System\BIOS' -ErrorAction SilentlyContinue
+$cpu = (Get-CimInstance Win32_Processor -ErrorAction SilentlyContinue | Select-Object -First 1).Name
+$gpus = @((Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue | ForEach-Object { $_.Name }) | Where-Object { $_ })
+$os = Get-CimInstance Win32_OperatingSystem -ErrorAction SilentlyContinue
+$dv = (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion' -Name DisplayVersion -ErrorAction SilentlyContinue).DisplayVersion
+$mfr = if ($cs -and $cs.Manufacturer) { $cs.Manufacturer } elseif ($bios) { $bios.SystemManufacturer } else { '' }
+$mod = if ($cs -and $cs.Model) { $cs.Model } elseif ($bios) { $bios.SystemProductName } else { '' }
+$fam = if ($cs -and $cs.SystemFamily) { $cs.SystemFamily } elseif ($bios) { $bios.SystemFamily } else { '' }
+[PSCustomObject]@{
+  manufacturer = [string]$mfr
+  model = [string]$mod
+  family = [string]$fam
+  cpu = [string]$cpu
+  gpus = $gpus
+  os_caption = if ($os) { [string]$os.Caption } else { '' }
+  os_display_version = [string]$dv
+} | ConvertTo-Json -Compress -Depth 3
+"#;
+
+        let output = Command::new("powershell")
+            .args(["-NoProfile", "-WindowStyle", "Hidden", "-Command", script])
+            .creation_flags(CREATE_NO_WINDOW)
+            .output();
+
+        let Ok(out) = output else {
+            return profile;
+        };
+        if !out.status.success() {
+            return profile;
+        }
+        let raw_json = String::from_utf8_lossy(&out.stdout);
+        let trimmed = raw_json.trim();
+        let Ok(val) = serde_json::from_str::<serde_json::Value>(trimmed) else {
+            return profile;
+        };
+
+        let mfr_str = val.get("manufacturer").and_then(|v| v.as_str()).unwrap_or("");
+        let model_str = val.get("model").and_then(|v| v.as_str()).unwrap_or("");
+        let family_str = val.get("family").and_then(|v| v.as_str()).unwrap_or("");
+        let (manufacturer, device_name, device_short_name) =
+            build_device_names(mfr_str, model_str, family_str);
+        profile.manufacturer = manufacturer;
+        profile.device_name = device_name;
+        profile.device_short_name = device_short_name;
+
+        if let Some(cpu_str) = val.get("cpu").and_then(|v| v.as_str()) {
+            if !cpu_str.trim().is_empty() {
+                let (brand, short) = clean_cpu_names(cpu_str);
+                profile.cpu_brand = brand;
+                profile.cpu_short = short;
+            }
+        }
+
+        let mut gpus: Vec<String> = Vec::new();
+        match val.get("gpus") {
+            Some(serde_json::Value::Array(arr)) => {
+                for item in arr {
+                    if let Some(s) = item.as_str() {
+                        gpus.push(s.to_string());
+                    }
+                }
+            }
+            Some(serde_json::Value::String(s)) => {
+                if !s.trim().is_empty() {
+                    gpus.push(s.to_string());
+                }
+            }
+            _ => {}
+        }
+        if !gpus.is_empty() {
+            let (gpu_name, gpu_short, gpu_vendor, has_nvidia) = pick_primary_gpu(&gpus);
+            profile.gpu_name = gpu_name;
+            profile.gpu_short = gpu_short;
+            profile.gpu_vendor = gpu_vendor;
+            profile.has_nvidia_gpu = has_nvidia;
+        }
+
+        let os_caption = val
+            .get("os_caption")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .trim()
+            .trim_start_matches("Microsoft ")
+            .trim()
+            .to_string();
+        let os_dv = val
+            .get("os_display_version")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .trim()
+            .to_string();
+        if !os_caption.is_empty() {
+            profile.os_version = if !os_dv.is_empty() && !os_caption.contains(&os_dv) {
+                format!("{os_caption} ({os_dv})")
+            } else {
+                os_caption
+            };
+        }
+
+        profile
+    }
 }
 
 #[cfg(not(target_os = "windows"))]
 mod platform {
     use super::{
-        ActiveAppTarget, ForegroundSurface, GpuTelemetry, InstalledApp, RunningWindow,
-        StoreActionResult, StoreApp, WindowsNotification,
+        seed_hardware_profile, ActiveAppTarget, ForegroundSurface, GpuTelemetry, HardwareProfile,
+        InstalledApp, RunningWindow, StoreActionResult, StoreApp, WindowsNotification,
     };
 
     pub fn set_taskbar_hidden(hidden: bool) -> bool {
@@ -2279,6 +2741,9 @@ mod platform {
     pub fn open_microsoft_store_uri(_product_id: Option<&str>) {}
     pub fn list_windows_notifications() -> Vec<WindowsNotification> {
         Vec::new()
+    }
+    pub fn detect_hardware_profile(fallback_cpu: &str, fallback_os: &str) -> HardwareProfile {
+        seed_hardware_profile(fallback_cpu, fallback_os)
     }
 }
 
