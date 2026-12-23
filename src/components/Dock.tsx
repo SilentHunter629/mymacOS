@@ -526,7 +526,7 @@ export const Dock: React.FC<DockProps> = ({
           return (
             <React.Fragment key={item.id}>
               {showDividerBefore && (
-                <div className="w-px h-10 self-center mx-1 bg-white/25 rounded-full" />
+                <div className="w-px h-10 self-center mx-1 dock-partition rounded-full" />
               )}
               <div
                 className={`relative flex flex-col items-center overflow-visible transition-all duration-150 ${
@@ -602,7 +602,7 @@ export const Dock: React.FC<DockProps> = ({
                           savePinnedOrder(DEFAULT_PINNED_ORDER);
                           closeContextMenu();
                         }}
-                        className="w-full text-left px-2 py-1 rounded-[8px] flex items-center gap-2 opacity-75 hover:opacity-100 hover:bg-white/10 cursor-pointer text-[11px] border-t border-white/10 mt-0.5 pt-1.5"
+                        className="w-full text-left px-2 py-1.5 rounded-[8px] flex items-center gap-2 opacity-75 hover:opacity-100 hover:bg-white/10 cursor-pointer text-[11px] border-t border-white/10 mt-0.5 pt-1.5"
                       >
                         <RotateCcw className="w-3 h-3 shrink-0" />
                         <span>Reset Dock Order</span>
@@ -651,8 +651,8 @@ export const Dock: React.FC<DockProps> = ({
                 </button>
 
                 <span
-                  className={`w-1.5 h-1.5 rounded-full mt-1 transition-opacity ${
-                    item.running ? 'bg-white/90 opacity-100 shadow-[0_0_6px_white]' : 'opacity-0'
+                  className={`w-1.5 h-1.5 rounded-full mt-1 transition-all ${
+                    item.running ? 'dock-active-dot opacity-100' : 'opacity-0'
                   }`}
                 />
               </div>
