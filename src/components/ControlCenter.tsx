@@ -86,6 +86,10 @@ export const ControlCenter: React.FC<ControlCenterProps> = ({
       }
     };
     load();
+    const onFocus = () => {
+      void load();
+    };
+    window.addEventListener('focus', onFocus);
     const id = setInterval(async () => {
       try {
         const [t, m] = await Promise.all([
@@ -102,6 +106,7 @@ export const ControlCenter: React.FC<ControlCenterProps> = ({
     }, 2200);
     return () => {
       mounted = false;
+      window.removeEventListener('focus', onFocus);
       clearInterval(id);
     };
   }, []);
@@ -212,11 +217,20 @@ export const ControlCenter: React.FC<ControlCenterProps> = ({
         </div>
 
         {/* macOS-Style Live Now Playing Media Module */}
-        <div className="rounded-[16px] p-2.5 liquid-pill space-y-2.5">
-          <div className="flex items-center gap-2.5">
+        <div className="relative rounded-[16px] p-2.5 liquid-pill space-y-2.5 overflow-hidden">
+          {media.has_session && media.thumbnail_data_url && (
+            <img
+              src={media.thumbnail_data_url}
+              alt=""
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 w-full h-full object-cover scale-125 blur-2xl opacity-25 saturate-150"
+              draggable={false}
+            />
+          )}
+          <div className="relative z-10 flex items-center gap-3">
             {/* Album Artwork / Source Music Tile */}
             <div
-              className="w-11 h-11 rounded-[11px] shrink-0 overflow-hidden flex items-center justify-center relative shadow-sm"
+              className="w-14 h-14 rounded-[12px] shrink-0 overflow-hidden flex items-center justify-center relative shadow-md border border-white/15"
               style={{
                 background: media.has_session
                   ? `linear-gradient(145deg, ${sourceAccent}, rgba(15,23,42,0.88))`
@@ -232,7 +246,7 @@ export const ControlCenter: React.FC<ControlCenterProps> = ({
                 />
               ) : (
                 <Music2
-                  className={`w-5 h-5 ${media.has_session ? 'text-white' : 'opacity-50'}`}
+                  className={`w-6 h-6 ${media.has_session ? 'text-white' : 'opacity-50'}`}
                 />
               )}
               {media.has_session && media.is_playing && (
@@ -275,12 +289,12 @@ export const ControlCenter: React.FC<ControlCenterProps> = ({
                 )}
               </div>
               <div
-                className="font-semibold text-[12.5px] truncate"
+                className="font-semibold text-[13px] truncate"
                 title={media.title || 'Not Playing'}
               >
                 {media.has_session ? media.title || media.source_app : 'Not Playing'}
               </div>
-              <div className="text-[11px] opacity-60 truncate">
+              <div className="text-[11px] opacity-65 truncate">
                 {media.has_session
                   ? media.artist || media.album || media.source_app
                   : 'Play music in Spotify, Apple Music, or browser'}
@@ -289,7 +303,7 @@ export const ControlCenter: React.FC<ControlCenterProps> = ({
           </div>
 
           {/* Transport Controls: Back · Pause/Play · Skip */}
-          <div className="flex items-center justify-center gap-4 pt-0.5">
+          <div className="relative z-10 flex items-center justify-center gap-4 pt-0.5">
             <button
               type="button"
               onClick={() => void handleMediaAction('previous')}
@@ -330,7 +344,7 @@ export const ControlCenter: React.FC<ControlCenterProps> = ({
           </div>
 
           {/* Inline Media / System Volume Adjustment */}
-          <div className="flex items-center gap-2 pt-0.5">
+          <div className="relative z-10 flex items-center gap-2 pt-0.5">
             {volume === 0 ? (
               <VolumeX className="w-3.5 h-3.5 opacity-60 shrink-0" />
             ) : (

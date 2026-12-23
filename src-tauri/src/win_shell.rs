@@ -2535,6 +2535,8 @@ function AwaitWinRT($op, $resultType) {
 $mgrType = [Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager,Windows.Media.Control,ContentType=WindowsRuntime]
 $propsType = [Windows.Media.Control.GlobalSystemMediaTransportControlsSessionMediaProperties,Windows.Media.Control,ContentType=WindowsRuntime]
 $streamType = [Windows.Storage.Streams.IRandomAccessStreamWithContentType,Windows.Storage.Streams,ContentType=WindowsRuntime]
+$inputStreamType = [Windows.Storage.Streams.IInputStream,Windows.Storage.Streams,ContentType=WindowsRuntime]
+$asStreamMethod = [System.IO.WindowsRuntimeStreamExtensions].GetMethod('AsStreamForRead', [type[]]@($inputStreamType))
 $mgr = AwaitWinRT ($mgrType::RequestAsync()) $mgrType
 if ($null -eq $mgr) { Write-Output '{}'; exit 0 }
 $session = $mgr.GetCurrentSession()
@@ -2555,20 +2557,49 @@ $artist = if ($props -and $props.Artist) { [string]$props.Artist } else { '' }
 $album = if ($props -and $props.AlbumTitle) { [string]$props.AlbumTitle } else { '' }
 $src = [string]$session.SourceAppUserModelId
 $thumbUrl = $null
-if ($props -and $props.Thumbnail) {
+if ($props -and $props.Thumbnail -and $asStreamMethod) {
   try {
     $st = AwaitWinRT ($props.Thumbnail.OpenReadAsync()) $streamType
-    if ($st -and $st.Size -gt 0 -and $st.Size -lt 320000) {
-      $len = [uint32]$st.Size
-      $reader = New-Object Windows.Storage.Streams.DataReader($st.GetInputStreamAt(0))
-      $loadOp = $reader.LoadAsync($len)
-      $null = AwaitWinRT $loadOp ([uint32])
-      $bytes = New-Object byte[] $len
-      $reader.ReadBytes($bytes)
-      $mime = if ($bytes.Length -ge 4 -and $bytes[0] -eq 0x89 -and $bytes[1] -eq 0x50) { 'image/png' } else { 'image/jpeg' }
-      $thumbUrl = 'data:' + $mime + ';base64,' + [Convert]::ToBase64String($bytes)
-      $reader.Dispose()
-      $st.Dispose()
+    if ($null -ne $st) {
+      $netStream = $asStreamMethod.Invoke($null, @($st))
+      $ms = New-Object System.IO.MemoryStream
+      $netStream.CopyTo($ms)
+      $rawBytes = $ms.ToArray()
+      if ($rawBytes -and $rawBytes.Length -gt 0 -and $rawBytes.Length -lt 6000000) {
+        $encoded = $null
+        try {
+          Add-Type -AssemblyName System.Drawing
+          $ms.Position = 0
+          $img = [System.Drawing.Image]::FromStream($ms)
+          $side = [Math]::Min($img.Width, $img.Height)
+          $srcX = [int](($img.Width - $side) / 2)
+          $srcY = [int](($img.Height - $side) / 2)
+          $dstSize = 180
+          $bmp = New-Object System.Drawing.Bitmap($dstSize, $dstSize)
+          $g = [System.Drawing.Graphics]::FromImage($bmp)
+          $g.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
+          $g.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::HighQuality
+          $g.PixelOffsetMode = [System.Drawing.Drawing2D.PixelOffsetMode]::HighQuality
+          $dstRect = New-Object System.Drawing.Rectangle(0, 0, $dstSize, $dstSize)
+          $srcRect = New-Object System.Drawing.Rectangle($srcX, $srcY, $side, $side)
+          $g.DrawImage($img, $dstRect, $srcRect, [System.Drawing.GraphicsUnit]::Pixel)
+          $outMs = New-Object System.IO.MemoryStream
+          $bmp.Save($outMs, [System.Drawing.Imaging.ImageFormat]::Jpeg)
+          $outBytes = $outMs.ToArray()
+          if ($outBytes.Length -gt 0) {
+            $encoded = 'data:image/jpeg;base64,' + [Convert]::ToBase64String($outBytes)
+          }
+          $outMs.Dispose(); $g.Dispose(); $bmp.Dispose(); $img.Dispose()
+        } catch {
+          if ($rawBytes.Length -lt 600000) {
+            $mime = if ($rawBytes.Length -ge 4 -and $rawBytes[0] -eq 0x89 -and $rawBytes[1] -eq 0x50) { 'image/png' } elseif ($rawBytes.Length -ge 12 -and $rawBytes[0] -eq 0x52 -and $rawBytes[1] -eq 0x49 -and $rawBytes[8] -eq 0x57 -and $rawBytes[9] -eq 0x45) { 'image/webp' } else { 'image/jpeg' }
+            $encoded = 'data:' + $mime + ';base64,' + [Convert]::ToBase64String($rawBytes)
+          }
+        }
+        $thumbUrl = $encoded
+      }
+      $ms.Dispose()
+      $netStream.Dispose()
     }
   } catch {}
 }
