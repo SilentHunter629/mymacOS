@@ -302,15 +302,31 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({ onOpenWi
                     {formatRelativeTime(n.arrival_unix_sec, nowMs)}
                   </span>
                 </div>
-                {n.title && (
-                  <div className="text-[12.5px] font-semibold leading-snug break-words">
-                    {n.title}
+                {n.is_message ? (
+                  <div className="flex items-center justify-between gap-2 pt-0.5">
+                    <span className="text-[12.5px] font-semibold truncate">
+                      {n.sender || n.title}
+                    </span>
+                    <span
+                      className="px-2 py-0.5 rounded-full text-[10.5px] font-semibold text-white shrink-0"
+                      style={{ background: n.accent || '#0a84ff' }}
+                    >
+                      {n.message_format || '1 Text Message'}
+                    </span>
                   </div>
-                )}
-                {n.body && (
-                  <div className="text-[12px] opacity-85 leading-snug break-words line-clamp-3">
-                    {n.body}
-                  </div>
+                ) : (
+                  <>
+                    {n.title && (
+                      <div className="text-[12.5px] font-semibold leading-snug break-words">
+                        {n.title}
+                      </div>
+                    )}
+                    {n.body && (
+                      <div className="text-[12px] opacity-85 leading-snug break-words line-clamp-3">
+                        {n.body}
+                      </div>
+                    )}
+                  </>
                 )}
               </div>
             ))}

@@ -49,6 +49,10 @@ pub struct WindowsNotification {
     pub body: String,
     pub arrival_unix_sec: i64,
     pub accent: String,
+    pub is_message: bool,
+    pub sender: String,
+    pub message_format: String,
+    pub message_kind: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1540,21 +1544,209 @@ mod platform {
                         if texts.is_empty() {
                             continue;
                         }
-                        let (app_name, accent) = friendly_notification_app(&primary_id);
-                        let title = texts[0].clone();
-                        let body = if texts.len() > 1 {
+                        let (mut app_name, mut accent) = friendly_notification_app(&primary_id);
+                        let raw_title = texts[0].clone();
+                        let raw_body = if texts.len() > 1 {
                             texts[1..].join(" · ")
                         } else {
                             String::new()
                         };
 
+                        // Detect web-push messaging notifications coming via Edge, Chrome, Firefox, or mymacOS
+                        let combined_hint = format!(
+                            "{} {} {} {}",
+                            primary_id, payload_xml, raw_title, raw_body
+                        )
+                        .to_lowercase();
+                        let mut is_message = matches!(
+                            app_name.as_str(),
+                            "Phone Link" | "WhatsApp" | "Discord" | "Google Messages" | "Messenger" | "Signal"
+                        );
+                        if combined_hint.contains("messages.google.com")
+                            || combined_hint.contains("google messages")
+                        {
+                            app_name = "Google Messages".into();
+                            accent = "#0a84ff".into();
+                            is_message = true;
+                        } else if combined_hint.contains("web.whatsapp.com")
+                            || combined_hint.contains("whatsapp")
+                        {
+                            app_name = "WhatsApp".into();
+                            accent = "#25d366".into();
+                            is_message = true;
+                        } else if combined_hint.contains("discord.com")
+                            || primary_id.to_lowercase().contains("discord")
+                        {
+                            app_name = "Discord".into();
+                            accent = "#5865f2".into();
+                            is_message = true;
+                        } else if primary_id.to_lowercase().contains("messenger")
+                            || combined_hint.contains("messenger.com")
+                        {
+                            app_name = "Messenger".into();
+                            accent = "#0a84ff".into();
+                            is_message = true;
+                        } else if primary_id.to_lowercase().contains("signal") {
+                            app_name = "Signal".into();
+                            accent = "#3a76f0".into();
+                            is_message = true;
+                        } else if primary_id.to_lowercase().contains("mymacos") {
+                            app_name = "Messages".into();
+                            accent = "#0a84ff".into();
+                            is_message = true;
+                        }
+
+                        // Clean sender name (strip "New message from ", trailing counts like "(3 messages)", etc.)
+                        let mut sender = raw_title.trim().to_string();
+                        for prefix in ["New message from ", "Message from ", "Messages from "] {
+                            if let Some(rest) = sender.strip_prefix(prefix) {
+                                sender = rest.trim().to_string();
+                            }
+                        }
+                        if let Some(idx) = sender.rfind(" (") {
+                            let tail = &sender[idx..];
+                            if tail.to_lowercase().contains("message")
+                                || tail.to_lowercase().contains("unread")
+                                || tail.chars().any(|c| c.is_ascii_digit())
+                            {
+                                let candidate = sender[..idx].trim();
+                                if !candidate.is_empty() {
+                                    sender = candidate.to_string();
+                                }
+                            }
+                        }
+                        if sender.is_empty() {
+                            sender = app_name.clone();
+                        }
+
+                        // Classify media format strictly in memory — NEVER expose private message body text!
+                        let (message_kind, message_format) = if is_message {
+                            let body_low = raw_body.to_lowercase();
+                            let xml_low = payload_xml.to_lowercase();
+
+                            // Extract explicit numeric count if Windows/app summarized multiple messages (e.g., "3 new messages", "2 photos")
+                            let mut parsed_count: u32 = 1;
+                            for token in body_low.split_whitespace() {
+                                if let Ok(n) = token.trim_matches(|c: char| !c.is_ascii_digit()).parse::<u32>() {
+                                    if (2..=99).contains(&n)
+                                        && (body_low.contains("message")
+                                            || body_low.contains("photo")
+                                            || body_low.contains("image")
+                                            || body_low.contains("video")
+                                            || body_low.contains("attachment"))
+                                    {
+                                        parsed_count = n;
+                                        break;
+                                    }
+                                }
+                            }
+
+                            let has_hero_img = xml_low.contains("placement=\"hero\"")
+                                || xml_low.contains("placement='hero'")
+                                || xml_low.contains("hint-crop=\"none\"");
+
+                            if body_low.contains("gif") {
+                                (
+                                    "gif".to_string(),
+                                    if parsed_count == 1 {
+                                        "1 GIF".to_string()
+                                    } else {
+                                        format!("{parsed_count} GIFs")
+                                    },
+                                )
+                            } else if body_low.contains("sticker") {
+                                (
+                                    "sticker".to_string(),
+                                    if parsed_count == 1 {
+                                        "1 Sticker".to_string()
+                                    } else {
+                                        format!("{parsed_count} Stickers")
+                                    },
+                                )
+                            } else if body_low.contains("video")
+                                || body_low.contains("🎥")
+                                || body_low.contains("📹")
+                                || body_low.contains(".mp4")
+                                || body_low.contains(".mov")
+                            {
+                                (
+                                    "video".to_string(),
+                                    if parsed_count == 1 {
+                                        "1 Video".to_string()
+                                    } else {
+                                        format!("{parsed_count} Videos")
+                                    },
+                                )
+                            } else if body_low.contains("voice message")
+                                || body_low.contains("audio")
+                                || body_low.contains("🎤")
+                                || body_low.contains("🎙")
+                            {
+                                (
+                                    "audio".to_string(),
+                                    if parsed_count == 1 {
+                                        "1 Voice Message".to_string()
+                                    } else {
+                                        format!("{parsed_count} Voice Messages")
+                                    },
+                                )
+                            } else if has_hero_img
+                                || body_low.contains("photo")
+                                || body_low.contains("image")
+                                || body_low.contains("picture")
+                                || body_low.contains("📷")
+                                || body_low.contains("🖼")
+                                || body_low.contains(".jpg")
+                                || body_low.contains(".jpeg")
+                                || body_low.contains(".png")
+                                || body_low.contains(".webp")
+                            {
+                                (
+                                    "image".to_string(),
+                                    if parsed_count == 1 {
+                                        "1 Image".to_string()
+                                    } else {
+                                        format!("{parsed_count} Images")
+                                    },
+                                )
+                            } else if body_low.contains("attachment")
+                                || body_low.contains("document")
+                                || body_low.contains(".pdf")
+                            {
+                                (
+                                    "file".to_string(),
+                                    if parsed_count == 1 {
+                                        "1 Attachment".to_string()
+                                    } else {
+                                        format!("{parsed_count} Attachments")
+                                    },
+                                )
+                            } else {
+                                (
+                                    "text".to_string(),
+                                    if parsed_count == 1 {
+                                        "1 Text Message".to_string()
+                                    } else {
+                                        format!("{parsed_count} Text Messages")
+                                    },
+                                )
+                            }
+                        } else {
+                            (String::new(), String::new())
+                        };
+
                         results.push(WindowsNotification {
                             id,
                             app: app_name,
-                            title,
-                            body,
+                            title: if is_message { sender.clone() } else { raw_title },
+                            // Privacy guarantee: never expose actual message content for messaging notifications
+                            body: if is_message { String::new() } else { raw_body },
                             arrival_unix_sec,
                             accent,
+                            is_message,
+                            sender,
+                            message_format,
+                            message_kind,
                         });
                     }
                     finalize(stmt);

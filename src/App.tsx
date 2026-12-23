@@ -3,6 +3,7 @@ import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
 import { MenuBar } from './components/MenuBar';
 import { Dock } from './components/Dock';
 import { DockPill } from './components/DockPill';
+import { MessageBanner } from './components/MessageBanner';
 import { ControlCenter } from './components/ControlCenter';
 import { Spotlight } from './components/Spotlight';
 import { MessagesApp } from './components/MessagesApp';
@@ -93,6 +94,14 @@ export const App: React.FC = () => {
     return (
       <div className={`w-full h-full ${themeClass}`}>
         <DockPill />
+      </div>
+    );
+  }
+
+  if (windowLabel === 'message-banner') {
+    return (
+      <div className={`w-full h-full ${themeClass}`}>
+        <MessageBanner />
       </div>
     );
   }

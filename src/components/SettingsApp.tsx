@@ -21,6 +21,7 @@ import {
   getShellConfig,
   getSystemTelemetry,
   hideCurrentWindow,
+  previewMessageBanner,
   runSystemAction,
   setAppBarReserved,
   setSystemBrightness,
@@ -905,13 +906,22 @@ export const SettingsApp: React.FC<SettingsAppProps> = ({ onClose, onThemeChange
                   <strong>Windows Phone Link</strong>, or stay synced with{' '}
                   <strong>WhatsApp</strong> and <strong>Discord</strong>.
                 </p>
-                <button
-                  type="button"
-                  onClick={() => runSystemAction('phone_link')}
-                  className="px-3 py-1.5 rounded-lg bg-[#0a84ff] text-white cursor-pointer"
-                >
-                  Pair Phone in Windows Phone Link
-                </button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => runSystemAction('phone_link')}
+                    className="px-3 py-1.5 rounded-lg bg-[#0a84ff] text-white cursor-pointer"
+                  >
+                    Pair Phone in Windows Phone Link
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => previewMessageBanner()}
+                    className="px-3 py-1.5 rounded-lg liquid-pill cursor-pointer"
+                  >
+                    Preview Top Message Alert
+                  </button>
+                </div>
               </div>
             )}
 

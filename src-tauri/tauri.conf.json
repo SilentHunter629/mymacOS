@@ -57,6 +57,20 @@
         "visible": false
       },
       {
+        "label": "message-banner",
+        "title": "mymacOS Message Banner",
+        "url": "index.html",
+        "width": 540,
+        "height": 64,
+        "decorations": false,
+        "transparent": true,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "resizable": false,
+        "shadow": false,
+        "visible": false
+      },
+      {
         "label": "control-center",
         "title": "mymacOS Control Center",
         "url": "index.html",

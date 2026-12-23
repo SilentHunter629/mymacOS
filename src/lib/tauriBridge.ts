@@ -327,11 +327,30 @@ export interface WindowsNotification {
   body: string;
   arrival_unix_sec: number;
   accent: string;
+  is_message: boolean;
+  sender: string;
+  message_format: string;
+  message_kind: string;
 }
 
 export async function listWindowsNotifications(): Promise<WindowsNotification[]> {
   if (!isTauriRuntime()) return [];
   return invoke<WindowsNotification[]>('list_windows_notifications');
+}
+
+export async function dismissMessageBanner(): Promise<void> {
+  if (!isTauriRuntime()) return;
+  return invoke('dismiss_message_banner');
+}
+
+export async function openMessagesFromBanner(): Promise<void> {
+  if (!isTauriRuntime()) return;
+  return invoke('open_messages_from_banner');
+}
+
+export async function previewMessageBanner(): Promise<void> {
+  if (!isTauriRuntime()) return;
+  return invoke('preview_message_banner');
 }
 
 export async function runSystemAction(action: string): Promise<void> {

@@ -150,10 +150,19 @@ pub struct AppState {
     pub dock_peeking: AtomicBool,
     pub dock_peek_until_ms: AtomicU64,
     pub dock_anim_seq: AtomicU64,
+    pub banner_seq: AtomicU64,
     pub volume_percent: Mutex<u8>,
     pub brightness_percent: Mutex<u8>,
     pub active_msg_embed: Mutex<Option<String>>,
     pub msg_embed_labels: Mutex<Vec<String>>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct IncomingMessageBannerPayload {
+    pub sender: String,
+    pub platform: String,
+    pub format_label: String,
+    pub accent: String,
 }
 
 const MESSAGES_SIDEBAR_W: f64 = 248.0;
@@ -203,6 +212,7 @@ fn is_shell_chrome_label(label: &str) -> bool {
         "menubar"
             | "dock"
             | "dock-pill"
+            | "message-banner"
             | "widgets"
             | "control-center"
             | "notification-center"
@@ -348,6 +358,183 @@ fn position_dock_pill_window(app: &AppHandle, show: bool) {
         } else {
             let _ = pill.hide();
         }
+    }
+}
+
+fn position_message_banner_window(app: &AppHandle, show: bool) {
+    let Some(banner) = app.get_webview_window("message-banner") else {
+        return;
+    };
+    let monitor = banner
+        .primary_monitor()
+        .ok()
+        .flatten()
+        .or_else(|| banner.current_monitor().ok().flatten());
+
+    let (mon_x, mon_y, phys_w, scale) = match monitor {
+        Some(m) => {
+            let pos = m.position();
+            let size = m.size();
+            (pos.x, pos.y, size.width as i32, m.scale_factor())
+        }
+        None => (0, 0, 1920, 1.0),
+    };
+
+    let banner_w = 540.0;
+    let banner_h = 64.0;
+    let bar_h_px = (32.0 * scale).round() as i32;
+    let banner_w_px = (banner_w * scale).round() as i32;
+    let banner_h_px = (banner_h * scale).round() as i32;
+    let banner_x_px = mon_x + (phys_w - banner_w_px) / 2;
+    let banner_y_px = mon_y + bar_h_px + (6.0 * scale).round() as i32;
+
+    let _ = banner.set_size(LogicalSize::new(banner_w, banner_h));
+    let _ = banner.set_position(LogicalPosition::new(
+        banner_x_px as f64 / scale,
+        banner_y_px as f64 / scale,
+    ));
+
+    #[cfg(target_os = "windows")]
+    if let Ok(hwnd) = banner.hwnd() {
+        if show {
+            win_shell::pin_window_physical(
+                hwnd.0 as isize,
+                banner_x_px,
+                banner_y_px,
+                banner_w_px,
+                banner_h_px,
+                1,
+            );
+        } else {
+            win_shell::set_window_visible_no_activate(hwnd.0 as isize, false);
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        if show {
+            let _ = banner.show();
+        } else {
+            let _ = banner.hide();
+        }
+    }
+}
+
+fn hide_message_banner(app: &AppHandle, state: &AppState) {
+    state.banner_seq.fetch_add(1, Ordering::SeqCst);
+    let app_clone = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        position_message_banner_window(&app_clone, false);
+    });
+}
+
+fn show_incoming_message_banner(
+    app: &AppHandle,
+    state: &AppState,
+    payload: IncomingMessageBannerPayload,
+) {
+    let seq = state.banner_seq.fetch_add(1, Ordering::SeqCst) + 1;
+    let app_show = app.clone();
+    let payload_clone = payload.clone();
+    let _ = app.run_on_main_thread(move || {
+        if let Some(banner) = app_show.get_webview_window("message-banner") {
+            let _ = banner.emit("incoming-message-banner", &payload_clone);
+        }
+        position_message_banner_window(&app_show, true);
+    });
+
+    // Auto-hide cleanly after 5.5 seconds unless superseded by a newer message
+    let app_hide = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(5500));
+        let h2 = app_hide.clone();
+        let _ = app_hide.run_on_main_thread(move || {
+            let st = h2.state::<AppState>();
+            if st.banner_seq.load(Ordering::SeqCst) == seq {
+                position_message_banner_window(&h2, false);
+            }
+        });
+    });
+}
+
+fn summarize_message_batch(items: &[&WindowsNotification]) -> String {
+    if items.len() == 1 && !items[0].message_format.is_empty() {
+        return items[0].message_format.clone();
+    }
+    let mut images: u32 = 0;
+    let mut videos: u32 = 0;
+    let mut audios: u32 = 0;
+    let mut gifs: u32 = 0;
+    let mut stickers: u32 = 0;
+    let mut files: u32 = 0;
+    let mut texts: u32 = 0;
+
+    for item in items {
+        match item.message_kind.as_str() {
+            "image" => images += 1,
+            "video" => videos += 1,
+            "audio" => audios += 1,
+            "gif" => gifs += 1,
+            "sticker" => stickers += 1,
+            "file" => files += 1,
+            _ => texts += 1,
+        }
+    }
+
+    let mut parts: Vec<String> = Vec::new();
+    if images > 0 {
+        parts.push(if images == 1 {
+            "1 Image".into()
+        } else {
+            format!("{images} Images")
+        });
+    }
+    if videos > 0 {
+        parts.push(if videos == 1 {
+            "1 Video".into()
+        } else {
+            format!("{videos} Videos")
+        });
+    }
+    if audios > 0 {
+        parts.push(if audios == 1 {
+            "1 Voice Message".into()
+        } else {
+            format!("{audios} Voice Messages")
+        });
+    }
+    if gifs > 0 {
+        parts.push(if gifs == 1 {
+            "1 GIF".into()
+        } else {
+            format!("{gifs} GIFs")
+        });
+    }
+    if stickers > 0 {
+        parts.push(if stickers == 1 {
+            "1 Sticker".into()
+        } else {
+            format!("{stickers} Stickers")
+        });
+    }
+    if files > 0 {
+        parts.push(if files == 1 {
+            "1 Attachment".into()
+        } else {
+            format!("{files} Attachments")
+        });
+    }
+    if texts > 0 {
+        parts.push(if texts == 1 {
+            "1 Text Message".into()
+        } else {
+            format!("{texts} Text Messages")
+        });
+    }
+
+    if parts.is_empty() {
+        "1 Text Message".into()
+    } else {
+        parts.join(" · ")
     }
 }
 
@@ -1125,6 +1312,34 @@ async fn list_windows_notifications() -> Vec<WindowsNotification> {
 }
 
 #[tauri::command]
+fn dismiss_message_banner(app: AppHandle, state: tauri::State<'_, AppState>) {
+    hide_message_banner(&app, &state);
+}
+
+#[tauri::command]
+async fn open_messages_from_banner(
+    app: AppHandle,
+    state: tauri::State<'_, AppState>,
+) -> Result<(), String> {
+    hide_message_banner(&app, &state);
+    open_or_toggle_messages_window(&app, false)
+}
+
+#[tauri::command]
+fn preview_message_banner(app: AppHandle, state: tauri::State<'_, AppState>) {
+    show_incoming_message_banner(
+        &app,
+        &state,
+        IncomingMessageBannerPayload {
+            sender: "Snuffy".into(),
+            platform: "Google Messages".into(),
+            format_label: "1 Image".into(),
+            accent: "#0a84ff".into(),
+        },
+    );
+}
+
+#[tauri::command]
 fn run_system_action(action: String) {
     win_shell::execute_system_action(&action);
 }
@@ -1151,6 +1366,7 @@ pub fn run() {
         dock_peeking: AtomicBool::new(false),
         dock_peek_until_ms: AtomicU64::new(0),
         dock_anim_seq: AtomicU64::new(0),
+        banner_seq: AtomicU64::new(0),
         volume_percent: Mutex::new(68),
         brightness_percent: Mutex::new(84),
         active_msg_embed: Mutex::new(None),
@@ -1228,6 +1444,69 @@ pub fn run() {
                     let should_min = evaluate_should_minimize_dock(&dock_watch_handle, &st);
                     apply_dock_minimized_state(&dock_watch_handle, &st, should_min);
                     std::thread::sleep(std::time::Duration::from_millis(160));
+                }
+            });
+
+            // Real-time private incoming-message banner watcher (top middle, never shows message text)
+            let msg_watch_handle = handle.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_millis(900));
+                let initial = win_shell::list_windows_notifications();
+                let mut last_seen_id: i64 = initial.iter().map(|n| n.id).max().unwrap_or(0);
+                let mut recent_burst: Vec<WindowsNotification> = Vec::new();
+                let mut last_burst_ms: u64 = 0;
+
+                loop {
+                    std::thread::sleep(std::time::Duration::from_millis(1800));
+                    let list = win_shell::list_windows_notifications();
+                    let max_id = list.iter().map(|n| n.id).max().unwrap_or(last_seen_id);
+                    let mut fresh_msgs: Vec<WindowsNotification> = list
+                        .into_iter()
+                        .filter(|n| n.id > last_seen_id && n.is_message)
+                        .collect();
+                    if max_id > last_seen_id {
+                        last_seen_id = max_id;
+                    }
+
+                    if fresh_msgs.is_empty() {
+                        continue;
+                    }
+
+                    // Sort newest last so latest sender/platform wins
+                    fresh_msgs.sort_by_key(|n| n.id);
+                    let latest = fresh_msgs.last().unwrap().clone();
+                    let now_ms = now_epoch_ms();
+
+                    // Group consecutive messages from the same sender + platform arriving within 15s
+                    if now_ms.saturating_sub(last_burst_ms) <= 15_000
+                        && recent_burst
+                            .first()
+                            .map(|b| b.sender == latest.sender && b.app == latest.app)
+                            .unwrap_or(false)
+                    {
+                        for m in fresh_msgs {
+                            if m.sender == latest.sender && m.app == latest.app {
+                                recent_burst.push(m);
+                            }
+                        }
+                    } else {
+                        recent_burst = fresh_msgs
+                            .into_iter()
+                            .filter(|m| m.sender == latest.sender && m.app == latest.app)
+                            .collect();
+                    }
+                    last_burst_ms = now_ms;
+
+                    let refs: Vec<&WindowsNotification> = recent_burst.iter().collect();
+                    let format_label = summarize_message_batch(&refs);
+                    let payload = IncomingMessageBannerPayload {
+                        sender: latest.sender,
+                        platform: latest.app,
+                        format_label,
+                        accent: latest.accent,
+                    };
+                    let st = msg_watch_handle.state::<AppState>();
+                    show_incoming_message_banner(&msg_watch_handle, &st, payload);
                 }
             });
 
@@ -1351,6 +1630,9 @@ pub fn run() {
             store_upgrade_all,
             store_open_ms_page,
             list_windows_notifications,
+            dismiss_message_banner,
+            open_messages_from_banner,
+            preview_message_banner,
             run_system_action,
             quit_shell,
         ])
