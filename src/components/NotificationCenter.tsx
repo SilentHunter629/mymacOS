@@ -4,7 +4,6 @@ import {
   Calendar,
   ChevronLeft,
   ChevronRight,
-  Cpu,
   ExternalLink,
   Plus,
   RefreshCw,
@@ -12,12 +11,10 @@ import {
   X,
 } from 'lucide-react';
 import {
-  getSystemTelemetry,
   launchApp,
   listWindowsNotifications,
   runSystemAction,
   storeOpenMicrosoftPage,
-  SystemTelemetry,
   toggleShellWindow,
   WindowsNotification,
 } from '../lib/tauriBridge';
@@ -117,7 +114,6 @@ interface NotificationCenterProps {
 export const NotificationCenter: React.FC<NotificationCenterProps> = ({ onOpenWindow }) => {
   const [notifications, setNotifications] = useState<WindowsNotification[]>([]);
   const [dismissedIds, setDismissedIds] = useState<Set<number>>(() => loadDismissedIds());
-  const [telemetry, setTelemetry] = useState<SystemTelemetry | null>(null);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [refreshing, setRefreshing] = useState(false);
 
@@ -132,12 +128,8 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({ onOpenWi
   const syncLive = useCallback(async (manual = false) => {
     if (manual) setRefreshing(true);
     try {
-      const [liveNotifs, liveTel] = await Promise.all([
-        listWindowsNotifications().catch(() => [] as WindowsNotification[]),
-        getSystemTelemetry().catch(() => null),
-      ]);
+      const liveNotifs = await listWindowsNotifications().catch(() => [] as WindowsNotification[]);
       setNotifications(liveNotifs);
-      if (liveTel) setTelemetry(liveTel);
       setNowMs(Date.now());
     } finally {
       if (manual) {
@@ -275,10 +267,6 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({ onOpenWi
       return next;
     });
   };
-
-  const cpuPct = telemetry ? Math.round(telemetry.cpu_percent) : null;
-  const gpuTemp = telemetry ? Math.round(telemetry.gpu_temp_c) : null;
-  const batPct = telemetry ? telemetry.battery_percent : null;
 
   return (
     <div className="w-full h-full p-2.5 select-none animate-slide-right">
@@ -433,19 +421,6 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({ onOpenWi
               </div>
             ) : null}
           </div>
-        </div>
-
-        {/* Live Hardware Glance Card */}
-        <div className="rounded-[18px] px-3.5 py-2.5 solid-panel-card flex items-center justify-between text-[12px] shrink-0">
-          <span className="flex items-center gap-1.5 font-semibold">
-            <Cpu className="w-3.5 h-3.5 text-emerald-400" />
-            Lenovo Pro
-          </span>
-          <span className="font-mono tabular-nums opacity-90 text-[11.5px]">
-            {telemetry
-              ? `U9 ${cpuPct}% · RTX ${gpuTemp}°C · ${batPct}%`
-              : 'Syncing sensors…'}
-          </span>
         </div>
 
         {/* Compact Solid Notifications Header Pill (no giant empty box below) */}
