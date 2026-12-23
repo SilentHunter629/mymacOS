@@ -122,9 +122,19 @@ export const Dock: React.FC<DockProps> = ({
   const [liveMsgBadge, setLiveMsgBadge] = useState<number>(0);
   const [nativeMinimized, setNativeMinimized] = useState<boolean>(false);
   const [pinnedOrder, setPinnedOrder] = useState<string[]>(() => loadPinnedOrder());
+  const pinnedOrderRef = useRef<string[]>(pinnedOrder);
+  pinnedOrderRef.current = pinnedOrder;
   const [draggedId, setDraggedId] = useState<string | null>(null);
-  const [dragOverId, setDragOverId] = useState<string | null>(null);
+  const [dragOffsetX, setDragOffsetX] = useState<number>(0);
   const [contextMenu, setContextMenu] = useState<{ itemId: string; idx: number } | null>(null);
+  const slotRefs = useRef<Record<string, HTMLDivElement | null>>({});
+  const dragStateRef = useRef<{
+    id: string;
+    pointerId: number;
+    anchorX: number;
+    active: boolean;
+  } | null>(null);
+  const suppressNextClickRef = useRef<boolean>(false);
 
   const isMinimized = minimized || nativeMinimized;
 
@@ -450,9 +460,94 @@ export const Dock: React.FC<DockProps> = ({
       const next = [...prev];
       const [moved] = next.splice(fromIdx, 1);
       next.splice(toIdx, 0, moved);
+      pinnedOrderRef.current = next;
       savePinnedOrder(next);
       return next;
     });
+  };
+
+  const handleItemPointerDown = (
+    e: React.PointerEvent<HTMLButtonElement>,
+    item: DockItem
+  ) => {
+    if (!item.draggable || e.button !== 0) return;
+    suppressNextClickRef.current = false;
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // ignore if capture is unavailable
+    }
+    dragStateRef.current = {
+      id: item.id,
+      pointerId: e.pointerId,
+      anchorX: e.clientX,
+      active: false,
+    };
+  };
+
+  const handleItemPointerMove = (e: React.PointerEvent<HTMLButtonElement>) => {
+    const drag = dragStateRef.current;
+    if (!drag || drag.pointerId !== e.pointerId) return;
+
+    const dx = e.clientX - drag.anchorX;
+    if (!drag.active) {
+      if (Math.abs(dx) < 6) return;
+      drag.active = true;
+      suppressNextClickRef.current = true;
+      closeContextMenu();
+      cancelLeaveTimer();
+      setHoveredIdx(null);
+      setDraggedId(drag.id);
+    }
+
+    const order = pinnedOrderRef.current;
+    const currentIdx = order.indexOf(drag.id);
+    if (currentIdx !== -1) {
+      // Swap smoothly left or right within pinned apps ONLY (never crossing the partition)
+      if (currentIdx > 0) {
+        const leftId = order[currentIdx - 1];
+        const leftRect = slotRefs.current[leftId]?.getBoundingClientRect();
+        if (leftRect && e.clientX < leftRect.left + leftRect.width * 0.6) {
+          handleReorderPinned(drag.id, leftId);
+          drag.anchorX = leftRect.left + leftRect.width / 2;
+        }
+      }
+      const updatedOrder = pinnedOrderRef.current;
+      const updatedIdx = updatedOrder.indexOf(drag.id);
+      if (updatedIdx !== -1 && updatedIdx < updatedOrder.length - 1) {
+        const rightId = updatedOrder[updatedIdx + 1];
+        const rightRect = slotRefs.current[rightId]?.getBoundingClientRect();
+        if (rightRect && e.clientX > rightRect.left + rightRect.width * 0.4) {
+          handleReorderPinned(drag.id, rightId);
+          drag.anchorX = rightRect.left + rightRect.width / 2;
+        }
+      }
+    }
+
+    const clampedOffset = Math.max(-40, Math.min(40, e.clientX - drag.anchorX));
+    setDragOffsetX(clampedOffset);
+  };
+
+  const finishItemDrag = (e: React.PointerEvent<HTMLButtonElement>) => {
+    const drag = dragStateRef.current;
+    if (!drag || drag.pointerId !== e.pointerId) return;
+    try {
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      }
+    } catch {
+      // ignore
+    }
+    const wasActive = drag.active;
+    dragStateRef.current = null;
+    setDraggedId(null);
+    setDragOffsetX(0);
+    if (wasActive) {
+      suppressNextClickRef.current = true;
+      window.setTimeout(() => {
+        suppressNextClickRef.current = false;
+      }, 120);
+    }
   };
 
   const handleOpenContextMenu = (e: React.MouseEvent, item: DockItem, idx: number) => {
@@ -518,7 +613,7 @@ export const Dock: React.FC<DockProps> = ({
           const showDividerBefore =
             (dynamicItems.length > 0 && idx === pinnedItems.length) || isTrash;
           const isMenuTarget = contextMenu?.itemId === item.id;
-          const isDragOver = Boolean(item.draggable && dragOverId === item.id && draggedId !== item.id);
+          const isDraggingThis = draggedId === item.id;
           const canExit = Boolean(
             item.running && (item.hwnd || item.processName || item.internalWindow)
           );
@@ -529,26 +624,12 @@ export const Dock: React.FC<DockProps> = ({
                 <div className="w-px h-10 self-center mx-1 dock-partition rounded-full" />
               )}
               <div
-                className={`relative flex flex-col items-center overflow-visible transition-all duration-150 ${
-                  isDragOver ? 'ring-2 ring-[#0a84ff] rounded-2xl scale-105' : ''
-                }`}
-                onDragOver={(e) => {
-                  // Only allow dropping onto pinned items left of the partition
-                  if (!item.draggable || !draggedId) return;
-                  e.preventDefault();
-                  e.dataTransfer.dropEffect = 'move';
-                  if (dragOverId !== item.id) {
-                    setDragOverId(item.id);
-                    handleReorderPinned(draggedId, item.id);
+                ref={(el) => {
+                  if (item.draggable) {
+                    slotRefs.current[item.id] = el;
                   }
                 }}
-                onDrop={(e) => {
-                  if (!item.draggable || !draggedId) return;
-                  e.preventDefault();
-                  handleReorderPinned(draggedId, item.id);
-                  setDraggedId(null);
-                  setDragOverId(null);
-                }}
+                className="relative flex flex-col items-center overflow-visible"
               >
                 {/* Hover Label Tooltip */}
                 {hoveredIdx === idx && !contextMenu && !draggedId && (
@@ -613,34 +694,37 @@ export const Dock: React.FC<DockProps> = ({
 
                 <button
                   type="button"
-                  draggable={Boolean(item.draggable)}
-                  onDragStart={(e) => {
-                    if (!item.draggable) {
-                      e.preventDefault();
+                  draggable={false}
+                  onDragStart={(e) => e.preventDefault()}
+                  onPointerDown={(e) => handleItemPointerDown(e, item)}
+                  onPointerMove={handleItemPointerMove}
+                  onPointerUp={finishItemDrag}
+                  onPointerCancel={finishItemDrag}
+                  onContextMenu={(e) => handleOpenContextMenu(e, item, idx)}
+                  onMouseEnter={() => {
+                    if (!draggedId) setHoveredIdx(idx);
+                  }}
+                  onClick={() => {
+                    if (suppressNextClickRef.current) {
+                      suppressNextClickRef.current = false;
                       return;
                     }
-                    closeContextMenu();
-                    cancelLeaveTimer();
-                    setDraggedId(item.id);
-                    e.dataTransfer.effectAllowed = 'move';
-                    e.dataTransfer.setData('text/plain', item.id);
+                    triggerBounce(item.id, item.onClick);
                   }}
-                  onDragEnd={() => {
-                    setDraggedId(null);
-                    setDragOverId(null);
-                  }}
-                  onContextMenu={(e) => handleOpenContextMenu(e, item, idx)}
-                  onMouseEnter={() => setHoveredIdx(idx)}
-                  onClick={() => triggerBounce(item.id, item.onClick)}
                   style={{
-                    transform: `translateY(${lift}px) scale(${scale})`,
+                    transform: isDraggingThis
+                      ? `translate3d(${dragOffsetX}px, -10px, 0) scale(1.16)`
+                      : `translateY(${lift}px) scale(${scale})`,
                     transformOrigin: 'bottom center',
+                    touchAction: 'none',
                   }}
-                  className={`relative w-12 h-12 transition-transform duration-150 ease-out focus:outline-none ${
-                    item.draggable ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'
-                  } ${draggedId === item.id ? 'opacity-50 scale-95' : ''} ${
-                    bouncingId === item.id ? 'animate-dock-bounce' : ''
-                  }`}
+                  className={`relative w-12 h-12 focus:outline-none ${
+                    isDraggingThis
+                      ? 'z-30 cursor-grabbing drop-shadow-[0_12px_18px_rgba(0,0,0,0.5)]'
+                      : `transition-transform duration-150 ease-out ${
+                          item.draggable ? 'cursor-grab' : 'cursor-pointer'
+                        }`
+                  } ${bouncingId === item.id ? 'animate-dock-bounce' : ''}`}
                 >
                   {item.icon}
                   {item.badge && item.badge > 0 ? (
