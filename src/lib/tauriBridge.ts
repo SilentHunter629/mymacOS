@@ -59,6 +59,7 @@ export interface ShellConfig {
   default_browser: DefaultBrowser;
   glass_tint: string;
   glass_clarity: number;
+  dock_auto_hide?: boolean;
 }
 
 export function isTauriRuntime(): boolean {
@@ -189,9 +190,15 @@ export async function getShellConfig(): Promise<ShellConfig> {
       default_browser: 'edge',
       glass_tint: 'clear',
       glass_clarity: 78,
+      dock_auto_hide: true,
     };
   }
   return invoke<ShellConfig>('get_shell_config');
+}
+
+export async function getDockVisible(): Promise<boolean> {
+  if (!isTauriRuntime()) return true;
+  return invoke<boolean>('get_dock_visible');
 }
 
 export async function updateShellConfig(config: ShellConfig): Promise<void> {

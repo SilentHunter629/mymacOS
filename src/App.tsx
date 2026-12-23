@@ -256,6 +256,7 @@ export const App: React.FC = () => {
 
       <div className="h-[92px] shrink-0">
         <Dock
+          minimized={showMessages || showSettings || showAppStore}
           onOpenMessages={() => setShowMessages(true)}
           onOpenSpotlight={() => setShowSpotlight(true)}
           onOpenSettings={() => setShowSettings(true)}

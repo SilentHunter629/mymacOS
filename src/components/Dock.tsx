@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { listen } from '@tauri-apps/api/event';
 import {
   AppStoreIcon,
   BrowserBrandIcon,
@@ -16,7 +17,9 @@ import {
 import {
   DefaultBrowser,
   focusWindow,
+  getDockVisible,
   getShellConfig,
+  isTauriRuntime,
   launchApp,
   listOpenWindows,
   openBrowser,
@@ -42,6 +45,7 @@ interface DockProps {
   unreadMessages?: number;
   magnification?: boolean;
   defaultBrowser?: DefaultBrowser;
+  minimized?: boolean;
 }
 
 const BROWSER_META: Record<DefaultBrowser, { label: string; exe: string; proc: string }> = {
@@ -59,11 +63,52 @@ export const Dock: React.FC<DockProps> = ({
   unreadMessages = 0,
   magnification = true,
   defaultBrowser,
+  minimized = false,
 }) => {
   const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
   const [bouncingId, setBouncingId] = useState<string | null>(null);
   const [runningWindows, setRunningWindows] = useState<RunningWindow[]>([]);
   const [browser, setBrowser] = useState<DefaultBrowser>(defaultBrowser ?? 'edge');
+  const [nativeMinimized, setNativeMinimized] = useState<boolean>(false);
+
+  const isMinimized = minimized || nativeMinimized;
+
+  useEffect(() => {
+    if (isMinimized) {
+      setHoveredIdx(null);
+    }
+  }, [isMinimized]);
+
+  useEffect(() => {
+    if (!isTauriRuntime()) return;
+    let active = true;
+    let unlisten: (() => void) | null = null;
+
+    getDockVisible()
+      .then((visible) => {
+        if (active) setNativeMinimized(!visible);
+      })
+      .catch(() => {});
+
+    listen<boolean>('dock-visibility', (event) => {
+      if (active) {
+        setNativeMinimized(!event.payload);
+      }
+    })
+      .then((fn) => {
+        if (active) {
+          unlisten = fn;
+        } else {
+          fn();
+        }
+      })
+      .catch(() => {});
+
+    return () => {
+      active = false;
+      if (unlisten) unlisten();
+    };
+  }, []);
 
   useEffect(() => {
     if (defaultBrowser) {
@@ -229,9 +274,13 @@ export const Dock: React.FC<DockProps> = ({
   };
 
   return (
-    <div className="w-full h-full flex items-end justify-center pb-2.5 px-4 select-none">
+    <div className="w-full h-full flex items-end justify-center pb-2.5 px-4 select-none overflow-hidden">
       <div
-        className="flex items-end gap-2 px-3.5 py-2 rounded-[26px] liquid-glass-elevated transition-all duration-200"
+        className={`flex items-end gap-2 px-3.5 py-2 rounded-[26px] liquid-glass-elevated transition-all duration-200 ease-out ${
+          isMinimized
+            ? 'translate-y-[110px] scale-[0.94] opacity-0 pointer-events-none'
+            : 'translate-y-0 scale-100 opacity-100'
+        }`}
         onMouseLeave={() => setHoveredIdx(null)}
       >
         {allItems.map((item, idx) => {
