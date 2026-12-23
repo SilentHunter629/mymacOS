@@ -19,6 +19,7 @@
     "settings",
     "widgets",
     "notification-center",
+    "genie-fx",
     "splash"
   ],
   "permissions": [

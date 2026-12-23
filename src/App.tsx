@@ -4,6 +4,7 @@ import { MenuBar } from './components/MenuBar';
 import { MenuBarDropdown } from './components/MenuBarDropdown';
 import { Dock } from './components/Dock';
 import { DockPill } from './components/DockPill';
+import { GenieFx } from './components/GenieFx';
 import { AppFan } from './components/AppFan';
 import { MessageBanner } from './components/MessageBanner';
 import { ShellMenu } from './components/ShellMenu';
@@ -119,6 +120,14 @@ export const App: React.FC = () => {
     return (
       <div className={`w-full h-full ${themeClass}`}>
         <DockPill />
+      </div>
+    );
+  }
+
+  if (windowLabel === 'genie-fx') {
+    return (
+      <div className={`w-full h-full ${themeClass}`}>
+        <GenieFx />
       </div>
     );
   }

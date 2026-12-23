@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { listen } from '@tauri-apps/api/event';
-import { ExternalLink, LogOut, OctagonX, RotateCcw } from 'lucide-react';
+import { ExternalLink, LogOut, Minimize2, OctagonX, RotateCcw } from 'lucide-react';
 import {
   AppStackIcon,
   AppStoreIcon,
@@ -26,6 +26,7 @@ import {
   launchApp,
   listOpenWindows,
   listWindowsNotifications,
+  minimizeWindow,
   openBrowser,
   peekDock,
   runSystemAction,
@@ -82,6 +83,8 @@ interface DockItem {
   icon: React.ReactNode;
   badge?: number;
   running?: boolean;
+  isMinimized?: boolean;
+  isFocused?: boolean;
   draggable?: boolean;
   hwnd?: number;
   processName?: string;
@@ -321,17 +324,34 @@ export const Dock: React.FC<DockProps> = ({
     const termWin =
       findRunningWindow('windowsterminal') ?? findRunningWindow('powershell');
 
+    const handleRunningWindowClick = (
+      win: RunningWindow | undefined,
+      fallbackLaunch: () => void
+    ) => {
+      if (!win) {
+        fallbackLaunch();
+        return;
+      }
+      if (win.is_focused && !win.is_minimized) {
+        void minimizeWindow(win.hwnd);
+      } else {
+        void focusWindow(win.hwnd);
+      }
+    };
+
     return {
       files: {
         id: 'files',
         label: 'Files Management',
         icon: <FilesPrismIcon className="w-full h-full" />,
         running: Boolean(filesWin),
+        isMinimized: Boolean(filesWin?.is_minimized),
+        isFocused: Boolean(filesWin?.is_focused),
         draggable: true,
         hwnd: filesWin?.hwnd,
         processName: filesWin?.process_name || 'explorer.exe',
         canForceStop: false,
-        onClick: () => (filesWin ? focusWindow(filesWin.hwnd) : runSystemAction('explorer')),
+        onClick: () => handleRunningWindowClick(filesWin, () => void runSystemAction('explorer')),
       },
       'app-fan': {
         id: 'app-fan',
@@ -376,33 +396,39 @@ export const Dock: React.FC<DockProps> = ({
         label: activeBrowser.label,
         icon: <BrowserBrandIcon browser={safeBrowser} className="w-full h-full" />,
         running: Boolean(browserWin),
+        isMinimized: Boolean(browserWin?.is_minimized),
+        isFocused: Boolean(browserWin?.is_focused),
         draggable: true,
         hwnd: browserWin?.hwnd,
         processName: browserWin?.process_name || activeBrowser.exe,
         canForceStop: Boolean(browserWin),
-        onClick: () => openBrowser(safeBrowser),
+        onClick: () => handleRunningWindowClick(browserWin, () => void openBrowser(safeBrowser)),
       },
       'app-store': {
         id: 'app-store',
         label: 'Microsoft Store',
         icon: <AppStoreIcon className="w-full h-full" />,
         running: Boolean(storeWin),
+        isMinimized: Boolean(storeWin?.is_minimized),
+        isFocused: Boolean(storeWin?.is_focused),
         draggable: true,
         hwnd: storeWin?.hwnd,
         processName: storeWin?.process_name || 'WinStore.App.exe',
         canForceStop: Boolean(storeWin),
-        onClick: () => void storeOpenMicrosoftPage(),
+        onClick: () => handleRunningWindowClick(storeWin, () => void storeOpenMicrosoftPage()),
       },
       terminal: {
         id: 'terminal',
         label: 'Terminal',
         icon: <TerminalIcon className="w-full h-full" />,
         running: Boolean(termWin),
+        isMinimized: Boolean(termWin?.is_minimized),
+        isFocused: Boolean(termWin?.is_focused),
         draggable: true,
         hwnd: termWin?.hwnd,
         processName: termWin?.process_name || 'WindowsTerminal.exe',
         canForceStop: Boolean(termWin),
-        onClick: () => launchApp('wt.exe'),
+        onClick: () => handleRunningWindowClick(termWin, () => void launchApp('wt.exe')),
       },
       gpu: {
         id: 'gpu',
@@ -450,9 +476,15 @@ export const Dock: React.FC<DockProps> = ({
     .slice(0, 4)
     .map((w) => ({
       id: `win-${w.hwnd}`,
-      label: w.title || w.process_name,
+      label: w.is_minimized
+        ? `${w.title || w.process_name} (Minimized)`
+        : w.title || w.process_name,
       icon: w.icon_data_url ? (
-        <div className="w-full h-full rounded-[13px] liquid-pill p-1.5 flex items-center justify-center shadow-md">
+        <div
+          className={`w-full h-full rounded-[13px] liquid-pill p-1.5 flex items-center justify-center shadow-md transition-opacity ${
+            w.is_minimized ? 'opacity-85 ring-1 ring-sky-400/50' : ''
+          }`}
+        >
           <img
             src={w.icon_data_url}
             alt={w.title || w.process_name}
@@ -464,11 +496,19 @@ export const Dock: React.FC<DockProps> = ({
         <GenericWindowIcon label={w.title || w.process_name} className="w-full h-full" />
       ),
       running: true,
+      isMinimized: w.is_minimized,
+      isFocused: w.is_focused,
       draggable: false,
       hwnd: w.hwnd,
       processName: w.process_name,
       canForceStop: true,
-      onClick: () => focusWindow(w.hwnd),
+      onClick: () => {
+        if (w.is_focused && !w.is_minimized) {
+          void minimizeWindow(w.hwnd);
+        } else {
+          void focusWindow(w.hwnd);
+        }
+      },
     }));
 
   const trashItem: DockItem = {
@@ -669,23 +709,50 @@ export const Dock: React.FC<DockProps> = ({
                   </div>
                 )}
 
-                {/* Right-Click Context Menu (Exit / Force Stop / Open) */}
+                {/* Right-Click Context Menu (Restore / Minimize / Exit / Force Stop) */}
                 {isMenuTarget && (
                   <div
                     data-dock-context-menu
-                    className="absolute bottom-[68px] left-1/2 -translate-x-1/2 w-[184px] rounded-[14px] p-1.5 solid-panel-surface animate-glass-reveal z-40 space-y-0.5 text-[12px]"
+                    className="absolute bottom-[68px] left-1/2 -translate-x-1/2 w-[192px] rounded-[14px] p-1.5 solid-panel-surface animate-glass-reveal z-40 space-y-0.5 text-[12px]"
                   >
                     <div className="px-2 py-1 text-[11px] font-semibold opacity-70 truncate border-b border-white/10">
                       {item.label}
                     </div>
                     <button
                       type="button"
-                      onClick={() => triggerBounce(item.id, item.onClick)}
+                      onClick={() =>
+                        triggerBounce(item.id, () => {
+                          if (item.hwnd) {
+                            void focusWindow(item.hwnd);
+                          } else {
+                            item.onClick();
+                          }
+                        })
+                      }
                       className="w-full text-left px-2 py-1.5 rounded-[8px] flex items-center gap-2 hover:bg-[#0a84ff] hover:text-white cursor-pointer"
                     >
                       <ExternalLink className="w-3.5 h-3.5 shrink-0" />
-                      <span>{item.running ? 'Show / Focus' : 'Open'}</span>
+                      <span>
+                        {item.isMinimized
+                          ? 'Restore from Pill'
+                          : item.running
+                            ? 'Show / Focus'
+                            : 'Open'}
+                      </span>
                     </button>
+                    {item.hwnd && !item.isMinimized && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          closeContextMenu();
+                          void minimizeWindow(item.hwnd!);
+                        }}
+                        className="w-full text-left px-2 py-1.5 rounded-[8px] flex items-center gap-2 hover:bg-[#0a84ff] hover:text-white cursor-pointer"
+                      >
+                        <Minimize2 className="w-3.5 h-3.5 shrink-0" />
+                        <span>Minimize to Pill</span>
+                      </button>
+                    )}
                     {canExit && (
                       <button
                         type="button"
@@ -763,11 +830,23 @@ export const Dock: React.FC<DockProps> = ({
                       {item.badge}
                     </span>
                   ) : null}
+                  {item.isMinimized && (
+                    <span
+                      title="Minimized in Dock Pill — click to restore"
+                      className="absolute -bottom-0.5 -right-0.5 w-4 h-4 rounded-full bg-[#0a84ff] text-white flex items-center justify-center shadow-md border border-white/60"
+                    >
+                      <Minimize2 className="w-2.5 h-2.5" />
+                    </span>
+                  )}
                 </button>
 
                 <span
                   className={`w-1.5 h-1.5 rounded-full mt-1 transition-all ${
-                    item.running ? 'dock-active-dot opacity-100' : 'opacity-0'
+                    item.running
+                      ? item.isMinimized
+                        ? 'dock-active-dot opacity-55'
+                        : 'dock-active-dot opacity-100'
+                      : 'opacity-0'
                   }`}
                 />
               </div>

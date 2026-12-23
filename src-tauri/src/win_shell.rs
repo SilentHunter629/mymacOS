@@ -395,6 +395,19 @@ pub struct RunningWindow {
     pub is_focused: bool,
 }
 
+#[derive(Debug, Clone)]
+pub struct WindowTrackSnapshot {
+    pub hwnd: isize,
+    pub left: i32,
+    pub top: i32,
+    pub width: i32,
+    pub height: i32,
+    pub title: String,
+    pub process_name: String,
+    pub exe_path: String,
+    pub is_minimized: bool,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct InstalledApp {
     pub name: String,
@@ -491,7 +504,7 @@ mod platform {
         build_device_names, clean_cpu_names, pick_primary_gpu, seed_hardware_profile,
         ActiveAppTarget, ForegroundSurface, GpuTelemetry, HardwareProfile, InstalledApp,
         NowPlayingMedia, RunningWindow, StoreActionResult, StoreApp, UpdateCheckResult,
-        WifiActionResult, WifiNetwork, WifiStatus, WindowsNotification,
+        WifiActionResult, WifiNetwork, WifiStatus, WindowTrackSnapshot, WindowsNotification,
     };
     use std::collections::HashMap;
     use std::ffi::{CStr, CString, OsStr};
@@ -511,9 +524,10 @@ mod platform {
         DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND, DWMWCP_ROUND,
     };
     use windows_sys::Win32::Graphics::Gdi::{
-        ClientToScreen, CreateCompatibleDC, CreateRoundRectRgn, DeleteDC, DeleteObject, GetDIBits,
-        GetMonitorInfoW, MonitorFromWindow, SetWindowRgn, BITMAPINFO, BITMAPINFOHEADER, BI_RGB,
-        DIB_RGB_COLORS, MONITORINFO, MONITOR_DEFAULTTONEAREST,
+        ClientToScreen, CreateCompatibleBitmap, CreateCompatibleDC, CreateRoundRectRgn, DeleteDC,
+        DeleteObject, GetDC, GetDIBits, GetMonitorInfoW, MonitorFromWindow, ReleaseDC,
+        SelectObject, SetStretchBltMode, SetWindowRgn, StretchBlt, BITMAPINFO, BITMAPINFOHEADER,
+        BI_RGB, DIB_RGB_COLORS, HALFTONE, MONITORINFO, MONITOR_DEFAULTTONEAREST, SRCCOPY,
     };
     use windows_sys::Win32::System::Diagnostics::ToolHelp::{
         CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W,
@@ -541,10 +555,11 @@ mod platform {
         DestroyIcon, EnumWindows, FindWindowExW, FindWindowW, GetClassNameW, GetClientRect,
         GetCursorPos, GetForegroundWindow, GetIconInfo, GetWindowLongW, GetWindowRect,
         GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindowVisible,
-        IsZoomed, PostMessageW, SetForegroundWindow, SetWindowPos, ShowWindow, GWL_EXSTYLE, HICON,
-        HWND_BOTTOM, HWND_NOTOPMOST, HWND_TOPMOST, ICONINFO, SWP_NOACTIVATE, SWP_NOMOVE,
-        SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, SW_HIDE, SW_MAXIMIZE, SW_MINIMIZE, SW_RESTORE,
-        SW_SHOW, SW_SHOWNOACTIVATE, WM_CLOSE, WS_EX_TOOLWINDOW,
+        IsZoomed, PostMessageW, SetForegroundWindow, SetWindowLongW, SetWindowPos, ShowWindow,
+        GWL_EXSTYLE, HICON, HWND_BOTTOM, HWND_NOTOPMOST, HWND_TOPMOST, ICONINFO, SWP_NOACTIVATE,
+        SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, SW_HIDE, SW_MAXIMIZE, SW_MINIMIZE,
+        SW_RESTORE, SW_SHOW, SW_SHOWNOACTIVATE, WM_CLOSE, WS_EX_LAYERED, WS_EX_NOACTIVATE,
+        WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
     };
 
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -1746,6 +1761,277 @@ mod platform {
                 ShowWindow(hwnd, SW_RESTORE);
             }
             SetForegroundWindow(hwnd);
+        }
+    }
+
+    pub fn minimize_window_by_hwnd(hwnd_val: isize) {
+        if hwnd_val == 0 {
+            return;
+        }
+        unsafe {
+            ShowWindow(hwnd_val as HWND, SW_MINIMIZE);
+        }
+    }
+
+    pub fn is_window_minimized_by_hwnd(hwnd_val: isize) -> bool {
+        if hwnd_val == 0 {
+            return false;
+        }
+        unsafe { IsIconic(hwnd_val as HWND) != 0 }
+    }
+
+    /// Configures a frameless overlay window (e.g. genie-fx) to be 100% click-through and non-activating.
+    pub fn set_window_click_through_overlay(hwnd_val: isize) {
+        if hwnd_val == 0 {
+            return;
+        }
+        let hwnd = hwnd_val as HWND;
+        unsafe {
+            let ex = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32;
+            let next = ex | WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
+            SetWindowLongW(hwnd, GWL_EXSTYLE, next as i32);
+        }
+    }
+
+    /// Returns physical pixel bounds `(left, top, width, height)` for a visible non-iconic window.
+    pub fn get_window_rect_physical(hwnd_val: isize) -> Option<(i32, i32, i32, i32)> {
+        if hwnd_val == 0 {
+            return None;
+        }
+        let hwnd = hwnd_val as HWND;
+        unsafe {
+            if IsIconic(hwnd) != 0 {
+                return None;
+            }
+            let mut r: RECT = std::mem::zeroed();
+            if GetWindowRect(hwnd, &mut r) == 0 {
+                return None;
+            }
+            let w = r.right - r.left;
+            let h = r.bottom - r.top;
+            if w < 80 || h < 60 || r.left < -16000 || r.top < -16000 {
+                return None;
+            }
+            Some((r.left, r.top, w, h))
+        }
+    }
+
+    /// Returns `(title, process_name, exe_path, icon_data_url)` for any window handle.
+    pub fn get_window_basic_meta(hwnd_val: isize) -> (String, String, String, Option<String>) {
+        if hwnd_val == 0 {
+            return (String::new(), String::new(), String::new(), None);
+        }
+        let hwnd = hwnd_val as HWND;
+        let title = window_title(hwnd);
+        let (proc_name, exe_path) = process_info_from_hwnd(hwnd);
+        let icon = extract_exe_icon_data_url(&exe_path);
+        (title, proc_name, exe_path, icon)
+    }
+
+    /// Captures a downscaled live PNG data URL of a window using Win32 PrintWindow(PW_RENDERFULLCONTENT)
+    /// so the macOS Genie Funnel animation warps the actual application window into the Dock Pill.
+    pub fn capture_window_thumbnail_data_url(hwnd_val: isize, max_w: i32) -> Option<String> {
+        if hwnd_val == 0 {
+            return None;
+        }
+        type PrintWindowFn = unsafe extern "system" fn(HWND, *mut c_void, u32) -> BOOL;
+        let hwnd = hwnd_val as HWND;
+        unsafe {
+            if IsWindowVisible(hwnd) == 0 || IsIconic(hwnd) != 0 {
+                return None;
+            }
+            let mut r: RECT = std::mem::zeroed();
+            if GetWindowRect(hwnd, &mut r) == 0 {
+                return None;
+            }
+            let src_w = r.right - r.left;
+            let src_h = r.bottom - r.top;
+            if src_w < 80 || src_h < 60 || src_w > 7680 || src_h > 4320 {
+                return None;
+            }
+
+            let user32 = LoadLibraryW(wide("user32.dll").as_ptr());
+            if user32.is_null() {
+                return None;
+            }
+            let print_win: Option<PrintWindowFn> =
+                GetProcAddress(user32, b"PrintWindow\0".as_ptr()).map(|p| std::mem::transmute(p));
+            let Some(print_win) = print_win else {
+                FreeLibrary(user32);
+                return None;
+            };
+
+            let screen_dc = GetDC(std::ptr::null_mut());
+            if screen_dc.is_null() {
+                FreeLibrary(user32);
+                return None;
+            }
+            let src_dc = CreateCompatibleDC(screen_dc);
+            let src_bmp = CreateCompatibleBitmap(screen_dc, src_w, src_h);
+            if src_dc.is_null() || src_bmp.is_null() {
+                if !src_bmp.is_null() {
+                    DeleteObject(src_bmp);
+                }
+                if !src_dc.is_null() {
+                    DeleteDC(src_dc);
+                }
+                ReleaseDC(std::ptr::null_mut(), screen_dc);
+                FreeLibrary(user32);
+                return None;
+            }
+
+            let old_src = SelectObject(src_dc, src_bmp);
+            // PW_RENDERFULLCONTENT = 0x2 captures hardware-accelerated DWM/Chromium/WebView2 windows cleanly
+            let ok = print_win(hwnd, src_dc, 0x0000_0002) != 0 || print_win(hwnd, src_dc, 0) != 0;
+
+            let mut encoded: Option<String> = None;
+            if ok {
+                let target_w = src_w.min(max_w.max(120));
+                let target_h = ((src_h as f64 * (target_w as f64 / src_w as f64)).round() as i32)
+                    .clamp(72, 360);
+
+                let dst_dc = CreateCompatibleDC(screen_dc);
+                let dst_bmp = CreateCompatibleBitmap(screen_dc, target_w, target_h);
+                if !dst_dc.is_null() && !dst_bmp.is_null() {
+                    let old_dst = SelectObject(dst_dc, dst_bmp);
+                    SetStretchBltMode(dst_dc, HALFTONE as i32);
+                    let _ = StretchBlt(
+                        dst_dc,
+                        0,
+                        0,
+                        target_w,
+                        target_h,
+                        src_dc,
+                        0,
+                        0,
+                        src_w,
+                        src_h,
+                        SRCCOPY,
+                    );
+
+                    let mut bmi: BITMAPINFO = std::mem::zeroed();
+                    bmi.bmiHeader.biSize = std::mem::size_of::<BITMAPINFOHEADER>() as u32;
+                    bmi.bmiHeader.biWidth = target_w;
+                    bmi.bmiHeader.biHeight = -target_h; // top-down
+                    bmi.bmiHeader.biPlanes = 1;
+                    bmi.bmiHeader.biBitCount = 32;
+                    bmi.bmiHeader.biCompression = BI_RGB;
+
+                    let mut bgra = vec![0u8; (target_w * target_h * 4) as usize];
+                    let lines = GetDIBits(
+                        dst_dc,
+                        dst_bmp,
+                        0,
+                        target_h as u32,
+                        bgra.as_mut_ptr() as *mut core::ffi::c_void,
+                        &mut bmi,
+                        DIB_RGB_COLORS,
+                    );
+                    if lines > 0 {
+                        let mut non_black: usize = 0;
+                        for px in bgra.chunks_exact_mut(4) {
+                            px.swap(0, 2); // BGRA -> RGBA
+                            px[3] = 255;
+                            if px[0] > 8 || px[1] > 8 || px[2] > 8 {
+                                non_black += 1;
+                            }
+                        }
+                        // Reject empty/DRM all-black frames so UI falls back to crisp Liquid Glass card
+                        if non_black > (target_w * target_h) as usize / 60 {
+                            encoded = Some(encode_rgba_png_data_url(
+                                target_w as u32,
+                                target_h as u32,
+                                &bgra,
+                            ));
+                        }
+                    }
+
+                    SelectObject(dst_dc, old_dst);
+                }
+                if !dst_bmp.is_null() {
+                    DeleteObject(dst_bmp);
+                }
+                if !dst_dc.is_null() {
+                    DeleteDC(dst_dc);
+                }
+            }
+
+            SelectObject(src_dc, old_src);
+            DeleteObject(src_bmp);
+            DeleteDC(src_dc);
+            ReleaseDC(std::ptr::null_mut(), screen_dc);
+            FreeLibrary(user32);
+            encoded
+        }
+    }
+
+    unsafe extern "system" fn enum_trackable_proc(hwnd: HWND, lparam: LPARAM) -> BOOL {
+        if IsWindowVisible(hwnd) == 0 {
+            return 1;
+        }
+        let ex_style = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32;
+        if (ex_style & WS_EX_TOOLWINDOW) != 0 {
+            return 1;
+        }
+        let mut cloaked: u32 = 0;
+        let _ = DwmGetWindowAttribute(
+            hwnd,
+            DWMWA_CLOAKED as u32,
+            &mut cloaked as *mut u32 as *mut core::ffi::c_void,
+            std::mem::size_of::<u32>() as u32,
+        );
+        if cloaked != 0 {
+            return 1;
+        }
+        let title = window_title(hwnd);
+        if title.is_empty()
+            || title == "Program Manager"
+            || title == "Windows Input Experience"
+            || title.starts_with("mymacOS ")
+        {
+            return 1;
+        }
+        let (process_name, exe_path) = process_info_from_hwnd(hwnd);
+        if process_name.to_lowercase().contains("mymacos") {
+            return 1;
+        }
+        if process_name.eq_ignore_ascii_case("explorer.exe") {
+            let cls = window_class_name(hwnd);
+            if cls != "CabinetWClass" && cls != "ExploreWClass" {
+                return 1;
+            }
+        }
+        let is_minimized = IsIconic(hwnd) != 0;
+        let mut r: RECT = std::mem::zeroed();
+        let (left, top, width, height) = if !is_minimized && GetWindowRect(hwnd, &mut r) != 0 {
+            (r.left, r.top, r.right - r.left, r.bottom - r.top)
+        } else {
+            (0, 0, 0, 0)
+        };
+        let list = &mut *(lparam as *mut Vec<WindowTrackSnapshot>);
+        list.push(WindowTrackSnapshot {
+            hwnd: hwnd as isize,
+            left,
+            top,
+            width,
+            height,
+            title,
+            process_name,
+            exe_path,
+            is_minimized,
+        });
+        1
+    }
+
+    /// Lightweight ~0.3ms window-state snapshot (no icon extraction) used to detect user minimize/restore events.
+    pub fn snapshot_trackable_windows() -> Vec<WindowTrackSnapshot> {
+        unsafe {
+            let mut list: Vec<WindowTrackSnapshot> = Vec::with_capacity(24);
+            EnumWindows(
+                Some(enum_trackable_proc),
+                &mut list as *mut Vec<WindowTrackSnapshot> as LPARAM,
+            );
+            list
         }
     }
 
@@ -4758,7 +5044,8 @@ mod platform {
     use super::{
         seed_hardware_profile, ActiveAppTarget, ForegroundSurface, GpuTelemetry, HardwareProfile,
         InstalledApp, NowPlayingMedia, RunningWindow, StoreActionResult, StoreApp,
-        UpdateCheckResult, WifiActionResult, WifiNetwork, WifiStatus, WindowsNotification,
+        UpdateCheckResult, WifiActionResult, WifiNetwork, WifiStatus, WindowTrackSnapshot,
+        WindowsNotification,
     };
 
     pub fn set_taskbar_hidden(hidden: bool) -> bool {
@@ -4834,6 +5121,23 @@ mod platform {
         Vec::new()
     }
     pub fn focus_window_by_hwnd(_hwnd_val: isize) {}
+    pub fn minimize_window_by_hwnd(_hwnd_val: isize) {}
+    pub fn is_window_minimized_by_hwnd(_hwnd_val: isize) -> bool {
+        false
+    }
+    pub fn set_window_click_through_overlay(_hwnd_val: isize) {}
+    pub fn get_window_rect_physical(_hwnd_val: isize) -> Option<(i32, i32, i32, i32)> {
+        None
+    }
+    pub fn get_window_basic_meta(_hwnd_val: isize) -> (String, String, String, Option<String>) {
+        (String::new(), String::new(), String::new(), None)
+    }
+    pub fn capture_window_thumbnail_data_url(_hwnd_val: isize, _max_w: i32) -> Option<String> {
+        None
+    }
+    pub fn snapshot_trackable_windows() -> Vec<WindowTrackSnapshot> {
+        Vec::new()
+    }
     pub fn get_battery_info() -> (u8, bool) {
         (92, true)
     }

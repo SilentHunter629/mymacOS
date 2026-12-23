@@ -971,6 +971,57 @@ export const SettingsApp: React.FC<SettingsAppProps> = ({ onClose, onThemeChange
                       {(config?.dock_auto_hide ?? true) ? 'On' : 'Off'}
                     </button>
                   </div>
+                  <div className="flex items-center justify-between border-t border-white/10 pt-2">
+                    <div>
+                      <div>Minimize Animation (Shrink into Pill)</div>
+                      <div className="text-[11px] opacity-60">
+                        Warp windows smoothly into the Dock Pill when minimizing or restoring
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (!config) return;
+                        const nextGenie = !(config.genie_animations ?? true);
+                        saveConfig({ ...config, genie_animations: nextGenie });
+                      }}
+                      className={`px-3 py-1 rounded-full text-[11.5px] font-semibold cursor-pointer shrink-0 ${
+                        (config?.genie_animations ?? true) ? 'bg-[#0a84ff] text-white' : 'bg-white/12'
+                      }`}
+                    >
+                      {(config?.genie_animations ?? true) ? 'On' : 'Off'}
+                    </button>
+                  </div>
+                  {(config?.genie_animations ?? true) && (
+                    <div className="flex items-center justify-between border-t border-white/10 pt-2">
+                      <span>Minimize Effect Style</span>
+                      <div className="flex items-center gap-1.5">
+                        {(
+                          [
+                            ['genie', 'Genie Effect'],
+                            ['scale', 'Scale Effect'],
+                          ] as const
+                        ).map(([styleId, label]) => {
+                          const active = (config?.genie_style ?? 'genie') === styleId;
+                          return (
+                            <button
+                              key={styleId}
+                              type="button"
+                              onClick={() => {
+                                if (!config) return;
+                                saveConfig({ ...config, genie_style: styleId });
+                              }}
+                              className={`px-2.5 py-1 rounded-full text-[11.5px] font-semibold cursor-pointer ${
+                                active ? 'bg-[#0a84ff] text-white' : 'bg-white/12 opacity-80'
+                              }`}
+                            >
+                              {label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
                 </div>
               </div>
             )}

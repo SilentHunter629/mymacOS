@@ -96,6 +96,8 @@ export interface ShellConfig {
   fullscreen_auto_hide?: boolean;
   multi_monitor_menubar?: boolean;
   dock_follow_cursor_monitor?: boolean;
+  genie_animations?: boolean;
+  genie_style?: 'genie' | 'scale';
 }
 
 export function isTauriRuntime(): boolean {
@@ -259,6 +261,11 @@ export interface ActiveAppTarget {
 export async function focusWindow(hwnd: number): Promise<void> {
   if (!isTauriRuntime()) return;
   return invoke('focus_window', { hwnd });
+}
+
+export async function minimizeWindow(hwnd: number): Promise<void> {
+  if (!isTauriRuntime()) return;
+  return invoke('minimize_window', { hwnd });
 }
 
 export async function exitAppWindow(hwnd: number, processName?: string): Promise<boolean> {

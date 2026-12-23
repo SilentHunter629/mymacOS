@@ -1,6 +1,7 @@
 mod win_shell;
 
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Mutex;
 use sysinfo::{Disks, System};
@@ -15,7 +16,7 @@ use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut,
 use win_shell::{
     ActiveAppTarget, HardwareProfile, InstalledApp, NowPlayingMedia, RunningWindow,
     StoreActionResult, StoreApp, UpdateCheckResult, WifiActionResult, WifiStatus,
-    WindowsNotification,
+    WindowTrackSnapshot, WindowsNotification,
 };
 
 fn default_browser_name() -> String {
@@ -32,6 +33,10 @@ fn default_glass_clarity() -> u8 {
 
 fn default_true() -> bool {
     true
+}
+
+fn default_genie_style() -> String {
+    "genie".into()
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -58,6 +63,10 @@ pub struct ShellConfig {
     pub multi_monitor_menubar: bool,
     #[serde(default = "default_true")]
     pub dock_follow_cursor_monitor: bool,
+    #[serde(default = "default_true")]
+    pub genie_animations: bool,
+    #[serde(default = "default_genie_style")]
+    pub genie_style: String,
 }
 
 impl Default for ShellConfig {
@@ -77,6 +86,8 @@ impl Default for ShellConfig {
             fullscreen_auto_hide: true,
             multi_monitor_menubar: true,
             dock_follow_cursor_monitor: true,
+            genie_animations: true,
+            genie_style: "genie".into(),
         }
     }
 }
@@ -183,6 +194,37 @@ fn webview_data_dir(name: &str) -> Option<std::path::PathBuf> {
     Some(dir)
 }
 
+#[derive(Debug, Clone)]
+pub struct CachedWindowGenie {
+    pub left: i32,
+    pub top: i32,
+    pub width: i32,
+    pub height: i32,
+    pub title: String,
+    pub process_name: String,
+    pub icon_data_url: Option<String>,
+    pub thumbnail_data_url: Option<String>,
+    pub suppressed_until_ms: u64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct GenieAnimatePayload {
+    pub seq: u64,
+    pub direction: String,
+    pub style: String,
+    pub x: f64,
+    pub y: f64,
+    pub w: f64,
+    pub h: f64,
+    pub target_x: f64,
+    pub target_y: f64,
+    pub target_w: f64,
+    pub title: String,
+    pub icon_data_url: Option<String>,
+    pub thumbnail_data_url: Option<String>,
+    pub duration_ms: u32,
+}
+
 pub struct AppState {
     pub config: Mutex<ShellConfig>,
     pub sys: Mutex<System>,
@@ -199,6 +241,8 @@ pub struct AppState {
     pub dock_peek_until_ms: AtomicU64,
     pub dock_anim_seq: AtomicU64,
     pub banner_seq: AtomicU64,
+    pub genie_seq: AtomicU64,
+    pub genie_snapshots: Mutex<HashMap<isize, CachedWindowGenie>>,
     pub messages_mini_mode: AtomicBool,
     pub messages_saved_bounds: Mutex<Option<(f64, f64, f64, f64)>>,
     pub last_active_app: Mutex<Option<ActiveAppTarget>>,
@@ -634,6 +678,7 @@ fn is_shell_chrome_label(label: &str) -> bool {
                 | "control-center"
                 | "notification-center"
                 | "spotlight"
+                | "genie-fx"
                 | "splash"
         )
 }
@@ -774,6 +819,222 @@ fn position_app_fan_window(app: &AppHandle) {
     let fan_y = (mon_y as f64 / scale) + (logical_h - fan_h - 92.0).max(bar_h_logical + 8.0);
     let _ = fan.set_size(LogicalSize::new(fan_w, fan_h));
     let _ = fan.set_position(LogicalPosition::new(fan_x, fan_y));
+}
+
+fn trigger_genie_fx(
+    app: &AppHandle,
+    state: &AppState,
+    direction: &str,
+    rect_phys: (i32, i32, i32, i32),
+    title: String,
+    icon_data_url: Option<String>,
+    thumbnail_data_url: Option<String>,
+) {
+    let (enabled, style) = state
+        .config
+        .lock()
+        .map(|c| (c.genie_animations, c.genie_style.clone()))
+        .unwrap_or((true, "genie".into()));
+    if !enabled
+        || state.uac_active.load(Ordering::SeqCst)
+        || state.fullscreen_active.load(Ordering::SeqCst)
+        || state.splash_active.load(Ordering::SeqCst)
+    {
+        return;
+    }
+
+    let (mon_x, mon_y, phys_w, phys_h, scale) = resolve_dock_monitor(app);
+    let logical_w = phys_w as f64 / scale;
+    let logical_h = phys_h as f64 / scale;
+
+    let (left, top, width, height) = rect_phys;
+    let x = ((left - mon_x) as f64 / scale).clamp(0.0, (logical_w - 160.0).max(0.0));
+    let y = ((top - mon_y) as f64 / scale).clamp(24.0, (logical_h - 120.0).max(24.0));
+    let w = (width as f64 / scale).clamp(220.0, logical_w);
+    let h = (height as f64 / scale).clamp(150.0, logical_h - 32.0);
+
+    let duration_ms: u32 = if direction == "minimize" { 390 } else { 340 };
+    let seq = state.genie_seq.fetch_add(1, Ordering::SeqCst) + 1;
+
+    let payload = GenieAnimatePayload {
+        seq,
+        direction: direction.to_string(),
+        style: if style == "scale" {
+            "scale".into()
+        } else {
+            "genie".into()
+        },
+        x,
+        y,
+        w,
+        h,
+        target_x: logical_w / 2.0,
+        target_y: logical_h - 12.0,
+        target_w: 116.0,
+        title: if title.trim().is_empty() {
+            "Application".into()
+        } else {
+            title
+        },
+        icon_data_url,
+        thumbnail_data_url,
+        duration_ms,
+    };
+
+    let app_show = app.clone();
+    let payload_show = payload.clone();
+    let _ = app.run_on_main_thread(move || {
+        let Some(fx) = app_show.get_webview_window("genie-fx") else {
+            return;
+        };
+        let _ = fx.set_ignore_cursor_events(true);
+        let _ = fx.set_size(LogicalSize::new(logical_w, logical_h));
+        let _ = fx.set_position(LogicalPosition::new(
+            mon_x as f64 / scale,
+            mon_y as f64 / scale,
+        ));
+        #[cfg(target_os = "windows")]
+        if let Ok(hwnd) = fx.hwnd() {
+            let raw = hwnd.0 as isize;
+            win_shell::set_window_click_through_overlay(raw);
+            win_shell::pin_window_physical(raw, mon_x, mon_y, phys_w, phys_h, 1);
+        }
+        #[cfg(not(target_os = "windows"))]
+        let _ = fx.show();
+        let _ = fx.emit("genie-animate", &payload_show);
+    });
+
+    // Pulse the bottom Dock Pill right as the minimized window lands inside it
+    if direction == "minimize" {
+        let app_pulse = app.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis((duration_ms as u64).saturating_sub(90)));
+            let p2 = app_pulse.clone();
+            let _ = app_pulse.run_on_main_thread(move || {
+                if let Some(pill) = p2.get_webview_window("dock-pill") {
+                    let _ = pill.emit("dock-pill-pulse", true);
+                }
+            });
+        });
+    }
+
+    // Failsafe auto-hide so the transparent fullscreen overlay uses 0% idle GPU/CPU
+    let app_hide = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(duration_ms as u64 + 140));
+        let h2 = app_hide.clone();
+        let _ = app_hide.run_on_main_thread(move || {
+            let st = h2.state::<AppState>();
+            if st.genie_seq.load(Ordering::SeqCst) == seq {
+                if let Some(fx) = h2.get_webview_window("genie-fx") {
+                    #[cfg(target_os = "windows")]
+                    if let Ok(hwnd) = fx.hwnd() {
+                        win_shell::set_window_visible_no_activate(hwnd.0 as isize, false);
+                    }
+                    #[cfg(not(target_os = "windows"))]
+                    let _ = fx.hide();
+                }
+            }
+        });
+    });
+}
+
+fn minimize_hwnd_with_genie(app: &AppHandle, state: &AppState, hwnd: isize) {
+    if hwnd == 0 {
+        return;
+    }
+    let rect = win_shell::get_window_rect_physical(hwnd).unwrap_or_else(|| {
+        let (mx, my, pw, ph, _) = resolve_dock_monitor(app);
+        (mx + pw / 6, my + ph / 8, (pw * 2) / 3, (ph * 3) / 4)
+    });
+    let (title, process_name, _exe_path, icon) = win_shell::get_window_basic_meta(hwnd);
+    let thumb = win_shell::capture_window_thumbnail_data_url(hwnd, 360);
+    let now_ms = now_epoch_ms();
+
+    if let Ok(mut map) = state.genie_snapshots.lock() {
+        map.insert(
+            hwnd,
+            CachedWindowGenie {
+                left: rect.0,
+                top: rect.1,
+                width: rect.2,
+                height: rect.3,
+                title: title.clone(),
+                process_name,
+                icon_data_url: icon.clone(),
+                thumbnail_data_url: thumb.clone(),
+                suppressed_until_ms: now_ms.saturating_add(950),
+            },
+        );
+    }
+
+    win_shell::minimize_window_by_hwnd(hwnd);
+    trigger_genie_fx(app, state, "minimize", rect, title, icon, thumb);
+}
+
+fn restore_hwnd_with_genie(app: &AppHandle, state: &AppState, hwnd: isize) {
+    if hwnd == 0 {
+        return;
+    }
+    let is_min = win_shell::is_window_minimized_by_hwnd(hwnd);
+    let genie_on = state
+        .config
+        .lock()
+        .map(|c| c.genie_animations)
+        .unwrap_or(true);
+
+    if !is_min || !genie_on {
+        win_shell::focus_window_by_hwnd(hwnd);
+        return;
+    }
+
+    let now_ms = now_epoch_ms();
+    let cached = state.genie_snapshots.lock().ok().and_then(|mut map| {
+        if let Some(entry) = map.get_mut(&hwnd) {
+            entry.suppressed_until_ms = now_ms.saturating_add(950);
+            Some(entry.clone())
+        } else {
+            None
+        }
+    });
+
+    let (rect, title, icon, thumb) = if let Some(c) = cached {
+        (
+            (c.left, c.top, c.width, c.height),
+            c.title,
+            c.icon_data_url,
+            c.thumbnail_data_url,
+        )
+    } else {
+        let (mx, my, pw, ph, _) = resolve_dock_monitor(app);
+        let (t, proc_name, _, ic) = win_shell::get_window_basic_meta(hwnd);
+        let fallback_rect = (mx + pw / 6, my + ph / 8, (pw * 2) / 3, (ph * 3) / 4);
+        if let Ok(mut map) = state.genie_snapshots.lock() {
+            map.insert(
+                hwnd,
+                CachedWindowGenie {
+                    left: fallback_rect.0,
+                    top: fallback_rect.1,
+                    width: fallback_rect.2,
+                    height: fallback_rect.3,
+                    title: t.clone(),
+                    process_name: proc_name,
+                    icon_data_url: ic.clone(),
+                    thumbnail_data_url: None,
+                    suppressed_until_ms: now_ms.saturating_add(950),
+                },
+            );
+        }
+        (fallback_rect, t, ic, None)
+    };
+
+    trigger_genie_fx(app, state, "restore", rect, title, icon, thumb);
+
+    // Reveal and focus the real window right as the reverse Genie unfold reaches full size
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(210));
+        win_shell::focus_window_by_hwnd(hwnd);
+    });
 }
 
 fn sync_secondary_menubars(app: &AppHandle, state: &AppState) {
@@ -1689,6 +1950,19 @@ fn toggle_window_by_label(app: &AppHandle, label: &str) {
         return;
     }
     if let Some(win) = app.get_webview_window(label) {
+        let minimized = win.is_minimized().unwrap_or(false);
+        if minimized {
+            #[cfg(target_os = "windows")]
+            if let Ok(hwnd) = win.hwnd() {
+                let st = app.state::<AppState>();
+                restore_hwnd_with_genie(app, &st, hwnd.0 as isize);
+                return;
+            }
+            let _ = win.unminimize();
+            let _ = win.show();
+            let _ = win.set_focus();
+            return;
+        }
         let visible = win.is_visible().unwrap_or(false);
         if visible {
             let _ = win.hide();
@@ -1885,8 +2159,13 @@ fn list_open_windows() -> Vec<RunningWindow> {
 }
 
 #[tauri::command]
-fn focus_window(hwnd: isize) {
-    win_shell::focus_window_by_hwnd(hwnd);
+fn focus_window(app: AppHandle, state: tauri::State<'_, AppState>, hwnd: isize) {
+    restore_hwnd_with_genie(&app, &state, hwnd);
+}
+
+#[tauri::command]
+fn minimize_window(app: AppHandle, state: tauri::State<'_, AppState>, hwnd: isize) {
+    minimize_hwnd_with_genie(&app, &state, hwnd);
 }
 
 #[tauri::command]
@@ -2017,12 +2296,47 @@ fn hide_current_window(app: AppHandle, window: tauri::WebviewWindow) {
 }
 
 #[tauri::command]
-fn current_window_action(window: tauri::WebviewWindow, action: String) {
+fn current_window_action(
+    app: AppHandle,
+    state: tauri::State<'_, AppState>,
+    window: tauri::WebviewWindow,
+    action: String,
+) {
     match action.as_str() {
         "close" => {
             let _ = window.hide();
         }
         "minimize" => {
+            #[cfg(target_os = "windows")]
+            if let Ok(hwnd) = window.hwnd() {
+                let raw = hwnd.0 as isize;
+                let rect = win_shell::get_window_rect_physical(raw).unwrap_or_else(|| {
+                    let (mx, my, pw, ph, _) = resolve_dock_monitor(&app);
+                    (mx + pw / 5, my + ph / 7, (pw * 3) / 5, (ph * 5) / 7)
+                });
+                let title = window.title().unwrap_or_else(|_| "mymacOS".into());
+                let thumb = win_shell::capture_window_thumbnail_data_url(raw, 360);
+                if let Ok(mut map) = state.genie_snapshots.lock() {
+                    map.insert(
+                        raw,
+                        CachedWindowGenie {
+                            left: rect.0,
+                            top: rect.1,
+                            width: rect.2,
+                            height: rect.3,
+                            title: title.clone(),
+                            process_name: "mymacos.exe".into(),
+                            icon_data_url: None,
+                            thumbnail_data_url: thumb.clone(),
+                            suppressed_until_ms: now_epoch_ms().saturating_add(950),
+                        },
+                    );
+                }
+                let _ = window.minimize();
+                trigger_genie_fx(&app, &state, "minimize", rect, title, None, thumb);
+                return;
+            }
+            let _ = (&app, &state);
             let _ = window.minimize();
         }
         "maximize" => {
@@ -2486,6 +2800,10 @@ fn run_app_menu_command(
             .and_then(|g| g.as_ref().map(|t| t.hwnd))
             .unwrap_or(0)
     });
+    if command == "minimize" && target_hwnd != 0 {
+        minimize_hwnd_with_genie(&app, &state, target_hwnd);
+        return;
+    }
     win_shell::send_app_menu_command(target_hwnd, &command);
 }
 
@@ -2743,6 +3061,8 @@ pub fn run() {
         dock_peek_until_ms: AtomicU64::new(0),
         dock_anim_seq: AtomicU64::new(0),
         banner_seq: AtomicU64::new(0),
+        genie_seq: AtomicU64::new(0),
+        genie_snapshots: Mutex::new(HashMap::new()),
         messages_mini_mode: AtomicBool::new(false),
         messages_saved_bounds: Mutex::new(None),
         last_active_app: Mutex::new(None),
@@ -2856,6 +3176,7 @@ pub fn run() {
                 std::thread::sleep(std::time::Duration::from_millis(450));
                 let mut outside_ticks: u8 = 0;
                 let mut mon_sync_ticks: u8 = 0;
+                let mut tracked_windows: HashMap<isize, WindowTrackSnapshot> = HashMap::new();
                 loop {
                     let st = dock_watch_handle.state::<AppState>();
 
@@ -2879,6 +3200,7 @@ pub fn run() {
                                     "control-center",
                                     "notification-center",
                                     "spotlight",
+                                    "genie-fx",
                                     "splash",
                                 ] {
                                     if let Some(w) = h_uac.get_webview_window(lbl) {
@@ -2956,6 +3278,7 @@ pub fn run() {
                                     "control-center",
                                     "notification-center",
                                     "spotlight",
+                                    "genie-fx",
                                 ] {
                                     if let Some(w) = h_fs.get_webview_window(lbl) {
                                         let _ = w.hide();
@@ -3012,6 +3335,95 @@ pub fn run() {
                         if let Ok(mut guard) = st.last_active_app.lock() {
                             *guard = Some(fg_app);
                         }
+                    }
+
+                    // macOS Genie Minimize / Restore Automatic Transition Tracker
+                    let genie_enabled = st
+                        .config
+                        .lock()
+                        .map(|c| c.genie_animations)
+                        .unwrap_or(true);
+                    if genie_enabled && !st.splash_active.load(Ordering::SeqCst) {
+                        let current_snaps = win_shell::snapshot_trackable_windows();
+                        let now_ms = now_epoch_ms();
+                        let mut next_map: HashMap<isize, WindowTrackSnapshot> =
+                            HashMap::with_capacity(current_snaps.len());
+
+                        for snap in current_snaps {
+                            let hwnd = snap.hwnd;
+                            if let Some(prev) = tracked_windows.get(&hwnd) {
+                                let suppressed = st
+                                    .genie_snapshots
+                                    .lock()
+                                    .ok()
+                                    .and_then(|m| m.get(&hwnd).map(|c| c.suppressed_until_ms))
+                                    .unwrap_or(0)
+                                    > now_ms;
+
+                                if !prev.is_minimized && snap.is_minimized && !suppressed {
+                                    let rect = if prev.width >= 80 && prev.height >= 60 {
+                                        (prev.left, prev.top, prev.width, prev.height)
+                                    } else {
+                                        let (mx, my, pw, ph, _) =
+                                            resolve_dock_monitor(&dock_watch_handle);
+                                        (mx + pw / 6, my + ph / 8, (pw * 2) / 3, (ph * 3) / 4)
+                                    };
+                                    let (_, _, _, icon) = win_shell::get_window_basic_meta(hwnd);
+                                    if let Ok(mut cache) = st.genie_snapshots.lock() {
+                                        cache.insert(
+                                            hwnd,
+                                            CachedWindowGenie {
+                                                left: rect.0,
+                                                top: rect.1,
+                                                width: rect.2,
+                                                height: rect.3,
+                                                title: prev.title.clone(),
+                                                process_name: prev.process_name.clone(),
+                                                icon_data_url: icon.clone(),
+                                                thumbnail_data_url: None,
+                                                suppressed_until_ms: now_ms.saturating_add(500),
+                                            },
+                                        );
+                                    }
+                                    trigger_genie_fx(
+                                        &dock_watch_handle,
+                                        &st,
+                                        "minimize",
+                                        rect,
+                                        prev.title.clone(),
+                                        icon,
+                                        None,
+                                    );
+                                } else if prev.is_minimized && !snap.is_minimized && !suppressed {
+                                    let rect = if snap.width >= 80 && snap.height >= 60 {
+                                        (snap.left, snap.top, snap.width, snap.height)
+                                    } else {
+                                        let (mx, my, pw, ph, _) =
+                                            resolve_dock_monitor(&dock_watch_handle);
+                                        (mx + pw / 6, my + ph / 8, (pw * 2) / 3, (ph * 3) / 4)
+                                    };
+                                    let cached_thumb = st
+                                        .genie_snapshots
+                                        .lock()
+                                        .ok()
+                                        .and_then(|m| {
+                                            m.get(&hwnd).and_then(|c| c.thumbnail_data_url.clone())
+                                        });
+                                    let (_, _, _, icon) = win_shell::get_window_basic_meta(hwnd);
+                                    trigger_genie_fx(
+                                        &dock_watch_handle,
+                                        &st,
+                                        "restore",
+                                        rect,
+                                        snap.title.clone(),
+                                        icon,
+                                        cached_thumb,
+                                    );
+                                }
+                            }
+                            next_map.insert(hwnd, snap);
+                        }
+                        tracked_windows = next_map;
                     }
 
                     // Multi-Monitor Dock Follow: move Dock/Pill cleanly when cursor crosses monitors
@@ -3333,6 +3745,7 @@ pub fn run() {
             replay_splash,
             list_open_windows,
             focus_window,
+            minimize_window,
             exit_app_window,
             force_stop_app,
             get_active_app_target,
