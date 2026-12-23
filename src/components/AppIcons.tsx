@@ -1,8 +1,106 @@
-import React from 'react';
+import React, { useId } from 'react';
 
 interface IconProps {
   className?: string;
 }
+
+interface BrandMarkProps {
+  className?: string;
+  variant?: 'monochrome' | 'glass';
+}
+
+const MYMACOS_BODY_PATH =
+  'M 12.0 7.7 C 10.6 7.7, 9.7 6.8, 8.1 6.8 C 5.4 6.8, 3.8 9.2, 3.8 12.5 C 3.8 16.9, 6.6 21.7, 9.3 21.7 C 10.5 21.7, 11.1 21.0, 12.0 21.0 C 12.9 21.0, 13.5 21.7, 14.7 21.7 C 17.4 21.7, 20.2 16.9, 20.2 12.5 C 20.2 9.2, 18.6 6.8, 15.9 6.8 C 14.3 6.8, 13.4 7.7, 12.0 7.7 Z';
+
+const MYMACOS_SLASH_PATH =
+  'M 20.4 8.5 C 15.4 10.3, 12.0 13.6, 10.1 19.0 C 12.7 15.0, 16.0 12.1, 20.9 10.6 Z';
+
+/**
+ * Original mymacOS Liquid Glass brand emblem — whole symmetrical fruit silhouette (no Apple bite),
+ * asymmetric twin-leaf crown, and a sweeping curved glass-prism refraction cut.
+ */
+export const MyMacOsBrandMark: React.FC<BrandMarkProps> = ({
+  className = 'w-4 h-4',
+  variant = 'monochrome',
+}) => {
+  const uid = useId().replace(/:/g, '');
+  const maskId = `mm-slash-${uid}`;
+  const clipId = `mm-body-${uid}`;
+  const topGradId = `mm-top-${uid}`;
+  const lowGradId = `mm-low-${uid}`;
+  const leafMainId = `mm-lmain-${uid}`;
+  const leafSubId = `mm-lsub-${uid}`;
+
+  if (variant === 'glass') {
+    return (
+      <svg viewBox="0 0 24 24" className={className} fill="none" aria-hidden="true">
+        <defs>
+          <linearGradient id={topGradId} x1="3" y1="2" x2="18" y2="19" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stopColor="#ffffff" />
+            <stop offset="52%" stopColor="#e0f2fe" />
+            <stop offset="100%" stopColor="#7dd3fc" />
+          </linearGradient>
+          <linearGradient id={lowGradId} x1="11" y1="10" x2="21" y2="22" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stopColor="#7dd3fc" />
+            <stop offset="55%" stopColor="#818cf8" />
+            <stop offset="100%" stopColor="#6366f1" />
+          </linearGradient>
+          <linearGradient id={leafMainId} x1="12" y1="1.5" x2="17.5" y2="6.2" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stopColor="#f8fafc" />
+            <stop offset="100%" stopColor="#7dd3fc" />
+          </linearGradient>
+          <linearGradient id={leafSubId} x1="7.5" y1="2.5" x2="11.5" y2="6.2" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stopColor="#bae6fd" />
+            <stop offset="100%" stopColor="#818cf8" />
+          </linearGradient>
+          <clipPath id={clipId}>
+            <path d={MYMACOS_BODY_PATH} />
+          </clipPath>
+          <mask id={maskId}>
+            <rect width="24" height="24" fill="white" />
+            <path d={MYMACOS_SLASH_PATH} fill="black" />
+          </mask>
+        </defs>
+        <path
+          d="M 12.5 6.0 C 12.7 3.5, 14.8 1.7, 17.4 1.6 C 17.2 4.1, 15.1 6.0, 12.5 6.0 Z"
+          fill={`url(#${leafMainId})`}
+        />
+        <path
+          d="M 11.3 6.0 C 11.0 4.2, 9.6 2.9, 7.7 2.8 C 7.9 4.6, 9.4 6.0, 11.3 6.0 Z"
+          fill={`url(#${leafSubId})`}
+        />
+        <g clipPath={`url(#${clipId})`} mask={`url(#${maskId})`}>
+          <rect width="24" height="24" fill={`url(#${topGradId})`} />
+          <path
+            d="M 21 9.5 C 15.5 11.5, 12.2 14.8, 10.1 22.5 L 22 22.5 Z"
+            fill={`url(#${lowGradId})`}
+          />
+        </g>
+      </svg>
+    );
+  }
+
+  return (
+    <svg viewBox="0 0 24 24" className={className} fill="none" aria-hidden="true">
+      <defs>
+        <mask id={maskId}>
+          <rect width="24" height="24" fill="white" />
+          <path d={MYMACOS_SLASH_PATH} fill="black" />
+        </mask>
+      </defs>
+      <path
+        d="M 12.5 6.0 C 12.7 3.5, 14.8 1.7, 17.4 1.6 C 17.2 4.1, 15.1 6.0, 12.5 6.0 Z"
+        fill="currentColor"
+      />
+      <path
+        d="M 11.3 6.0 C 11.0 4.2, 9.6 2.9, 7.7 2.8 C 7.9 4.6, 9.4 6.0, 11.3 6.0 Z"
+        fill="currentColor"
+        opacity="0.78"
+      />
+      <path d={MYMACOS_BODY_PATH} fill="currentColor" mask={`url(#${maskId})`} />
+    </svg>
+  );
+};
 
 /**
  * Unique mymacOS "Files" icon — sculpted translucent Liquid Glass layered folder prism

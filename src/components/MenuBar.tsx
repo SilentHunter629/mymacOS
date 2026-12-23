@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { MyMacOsBrandMark } from './AppIcons';
 import {
   forceStopShell,
   getSystemTelemetry,
@@ -108,12 +109,8 @@ export const MenuBar: React.FC<MenuBarProps> = ({
             className="px-1.5 py-0.5 rounded-[5px] hover:bg-white/15 transition-colors cursor-pointer flex items-center gap-1"
             title="mymacOS Menu (Exit / Force Stop mymacOS & Return to Windows UI)"
           >
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-              <path d="M12.2 2.2c.6 0 1 .4 1 1v2.2h-1.8V3.2c0-.6.3-1 .8-1z" />
-              <path d="M14.1 2.4c1.6-.2 3 .4 3.7 1.6-1.3.8-2.8.8-4.1.1-.1-.7.1-1.3.4-1.7z" />
-              <path d="M12 6.2c-1.1 0-1.9.6-2.8.6-2.9 0-5.4 2.4-5.4 6.2 0 4.2 2.7 8.4 5.9 8.4 1 0 1.6-.5 2.3-.5.7 0 1.3.5 2.3.5 2.3 0 4.3-2 5.3-4.6-1.2-.2-2.1-1-2.2-2.2 1.1-.6 1.7-1.5 1.7-2.6 0-1.1-.6-2-1.7-2.5.1-1 .8-1.9 1.8-2.3-1-.7-2.2-1-3.4-1-1 0-1.6.5-1.8.5-.2 0-.8-.5-2-.5z" />
-            </svg>
-            <span className="text-[10px] font-semibold tracking-tight leading-none opacity-80">
+            <MyMacOsBrandMark className="w-[15px] h-[15px] shrink-0" variant="monochrome" />
+            <span className="text-[11px] font-semibold tracking-tight leading-none opacity-85">
               mymacOS
             </span>
           </button>

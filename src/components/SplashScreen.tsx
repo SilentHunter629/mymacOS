@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { listen } from '@tauri-apps/api/event';
 import { dismissSplash, getSystemName, isTauriRuntime } from '../lib/tauriBridge';
+import { MyMacOsBrandMark } from './AppIcons';
 
 interface SplashScreenProps {
   onComplete?: () => void;
@@ -174,32 +175,7 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ onComplete }) => {
       <div className="mymacos-splash-ambient" aria-hidden="true" />
 
       <div key={`welcome-${runNonce}`} className={`startup-content startup-phase-enter ${leavingClass}`}>
-        <svg
-          className="mymacos-splash-mark"
-          viewBox="0 0 24 24"
-          fill="none"
-          aria-hidden="true"
-        >
-          <defs>
-            <linearGradient id="mymacosEmblemFill" x1="0%" y1="0%" x2="100%" y2="100%">
-              <stop offset="0%" stopColor="#f8fafc" />
-              <stop offset="50%" stopColor="#bae6fd" />
-              <stop offset="100%" stopColor="#818cf8" />
-            </linearGradient>
-          </defs>
-          <path
-            d="M12.2 2.2c.6 0 1 .4 1 1v2.2h-1.8V3.2c0-.6.3-1 .8-1z"
-            fill="url(#mymacosEmblemFill)"
-          />
-          <path
-            d="M14.1 2.4c1.6-.2 3 .4 3.7 1.6-1.3.8-2.8.8-4.1.1-.1-.7.1-1.3.4-1.7z"
-            fill="url(#mymacosEmblemFill)"
-          />
-          <path
-            d="M12 6.2c-1.1 0-1.9.6-2.8.6-2.9 0-5.4 2.4-5.4 6.2 0 4.2 2.7 8.4 5.9 8.4 1 0 1.6-.5 2.3-.5.7 0 1.3.5 2.3.5 2.3 0 4.3-2 5.3-4.6-1.2-.2-2.1-1-2.2-2.2 1.1-.6 1.7-1.5 1.7-2.6 0-1.1-.6-2-1.7-2.5.1-1 .8-1.9 1.8-2.3-1-.7-2.2-1-3.4-1-1 0-1.6.5-1.8.5-.2 0-.8-.5-2-.5z"
-            fill="url(#mymacosEmblemFill)"
-          />
-        </svg>
+        <MyMacOsBrandMark className="mymacos-splash-mark" variant="glass" />
 
         <div className="startup-hello-wrap">
           <h1
