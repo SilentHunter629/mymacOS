@@ -445,7 +445,7 @@ const MESSAGES_MINI_HEADER_H: f64 = 44.0;
 
 fn messages_bg_color(is_dark: bool) -> Color {
     if is_dark {
-        Color(16, 18, 24, 255)
+        Color(24, 27, 35, 255)
     } else {
         Color(244, 246, 250, 255)
     }

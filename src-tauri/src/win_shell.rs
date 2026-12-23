@@ -97,8 +97,8 @@ mod platform {
         DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND, DWMWCP_ROUND,
     };
     use windows_sys::Win32::Graphics::Gdi::{
-        CreateCompatibleDC, CreateRoundRectRgn, DeleteDC, DeleteObject, GetDIBits, SetWindowRgn,
-        BITMAPINFO, BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS,
+        ClientToScreen, CreateCompatibleDC, CreateRoundRectRgn, DeleteDC, DeleteObject, GetDIBits,
+        SetWindowRgn, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS,
     };
     use windows_sys::Win32::System::Diagnostics::ToolHelp::{
         CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W,
@@ -120,12 +120,13 @@ mod platform {
         APPBARDATA,
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        DestroyIcon, EnumWindows, FindWindowW, GetClassNameW, GetCursorPos, GetForegroundWindow,
-        GetIconInfo, GetWindowLongW, GetWindowRect, GetWindowTextLengthW, GetWindowTextW,
-        GetWindowThreadProcessId, IsIconic, IsWindowVisible, PostMessageW, SetForegroundWindow,
-        SetWindowPos, ShowWindow, GWL_EXSTYLE, HICON, HWND_BOTTOM, HWND_NOTOPMOST, HWND_TOPMOST,
-        ICONINFO, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, SW_HIDE,
-        SW_RESTORE, SW_SHOW, SW_SHOWNOACTIVATE, WM_CLOSE, WS_EX_TOOLWINDOW,
+        DestroyIcon, EnumWindows, FindWindowW, GetClassNameW, GetClientRect, GetCursorPos,
+        GetForegroundWindow, GetIconInfo, GetWindowLongW, GetWindowRect, GetWindowTextLengthW,
+        GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindowVisible, PostMessageW,
+        SetForegroundWindow, SetWindowPos, ShowWindow, GWL_EXSTYLE, HICON, HWND_BOTTOM,
+        HWND_NOTOPMOST, HWND_TOPMOST, ICONINFO, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+        SWP_NOZORDER, SWP_SHOWWINDOW, SW_HIDE, SW_RESTORE, SW_SHOW, SW_SHOWNOACTIVATE, WM_CLOSE,
+        WS_EX_TOOLWINDOW,
     };
 
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -564,8 +565,9 @@ mod platform {
         }
     }
 
-    /// Applies soft macOS-style rounded outer corners across the entire window (including child WebViews)
-    /// and removes the harsh Windows accent border. Passing radius_px <= 0 clears the region (e.g. when maximized).
+    /// Applies soft macOS-style rounded outer corners tightly to the exact client WebView rectangle
+    /// (clipping away Windows' white non-client resize frame and red accent border cleanly in Dark & Light modes).
+    /// Passing radius_px <= 0 clears the region (e.g. when maximized).
     pub fn apply_window_soft_rounded_corners(
         hwnd_val: isize,
         width_px: i32,
@@ -588,8 +590,28 @@ mod platform {
                 SetWindowRgn(hwnd, std::ptr::null_mut(), 1);
                 return;
             }
-            let diam = (radius_px * 2).min(width_px).min(height_px);
-            let hrgn = CreateRoundRectRgn(0, 0, width_px + 1, height_px + 1, diam, diam);
+
+            let mut win_rc: RECT = std::mem::zeroed();
+            let mut cli_rc: RECT = std::mem::zeroed();
+            let mut cli_origin = POINT { x: 0, y: 0 };
+
+            let (x1, y1, x2, y2) = if GetWindowRect(hwnd, &mut win_rc) != 0
+                && GetClientRect(hwnd, &mut cli_rc) != 0
+                && ClientToScreen(hwnd, &mut cli_origin) != 0
+            {
+                let left = (cli_origin.x - win_rc.left).max(0);
+                let top = (cli_origin.y - win_rc.top).max(0);
+                let cw = (cli_rc.right - cli_rc.left).max(1);
+                let ch = (cli_rc.bottom - cli_rc.top).max(1);
+                (left, top, left + cw, top + ch)
+            } else {
+                (0, 0, width_px, height_px)
+            };
+
+            let rw = (x2 - x1).max(1);
+            let rh = (y2 - y1).max(1);
+            let diam = (radius_px * 2).min(rw).min(rh);
+            let hrgn = CreateRoundRectRgn(x1, y1, x2 + 1, y2 + 1, diam, diam);
             if !hrgn.is_null() {
                 if SetWindowRgn(hwnd, hrgn, 1) == 0 {
                     DeleteObject(hrgn as *mut _);
