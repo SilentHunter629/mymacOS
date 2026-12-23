@@ -1,5 +1,12 @@
 import { invoke } from '@tauri-apps/api/core';
 
+export interface DiskInfo {
+  name: string;
+  mount_point: string;
+  used_gb: number;
+  total_gb: number;
+}
+
 export interface SystemTelemetry {
   cpu_percent: number;
   ram_used_gb: number;
@@ -21,6 +28,7 @@ export interface SystemTelemetry {
   active_window_title: string;
   os_version: string;
   cpu_brand: string;
+  disks: DiskInfo[];
 }
 
 export interface RunningWindow {
@@ -75,6 +83,9 @@ const MOCK_TELEMETRY: SystemTelemetry = {
   active_window_title: 'mymacOS Desktop',
   os_version: 'Windows 11 Pro (24H2)',
   cpu_brand: 'Intel Core Ultra 9',
+  disks: [
+    { name: 'Windows SSD', mount_point: 'C:\\', used_gb: 342, total_gb: 1000 },
+  ],
 };
 
 const MOCK_WINDOWS: RunningWindow[] = [

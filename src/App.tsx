@@ -6,6 +6,7 @@ import { ControlCenter } from './components/ControlCenter';
 import { Spotlight } from './components/Spotlight';
 import { MessagesApp } from './components/MessagesApp';
 import { SettingsApp } from './components/SettingsApp';
+import { WidgetsBoard } from './components/WidgetsBoard';
 import { getShellConfig, isTauriRuntime } from './lib/tauriBridge';
 
 export const App: React.FC = () => {
@@ -96,6 +97,14 @@ export const App: React.FC = () => {
     );
   }
 
+  if (windowLabel === 'widgets') {
+    return (
+      <div className={`w-full h-full ${themeClass}`}>
+        <WidgetsBoard />
+      </div>
+    );
+  }
+
   // Browser fallback / full desktop simulation mode
   return (
     <div
@@ -114,7 +123,10 @@ export const App: React.FC = () => {
         onOpenSettings={() => setShowSettings(true)}
       />
 
-      <div className="relative flex-1 min-h-0 flex items-center justify-center p-4">
+      <div className="relative flex-1 min-h-0 flex items-start justify-start p-4">
+        <div className="w-full max-w-[460px] h-full">
+          <WidgetsBoard />
+        </div>
         {showMessages && (
           <div className="w-full max-w-[920px] h-[560px]">
             <MessagesApp onClose={() => setShowMessages(false)} />

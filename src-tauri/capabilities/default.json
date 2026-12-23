@@ -8,7 +8,8 @@
     "control-center",
     "spotlight",
     "messages",
-    "settings"
+    "settings",
+    "widgets"
   ],
   "permissions": [
     "core:default",

@@ -3,7 +3,7 @@ mod win_shell;
 use serde::{Deserialize, Serialize};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
-use sysinfo::System;
+use sysinfo::{Disks, System};
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::TrayIconBuilder;
 use tauri::{AppHandle, LogicalPosition, LogicalSize, Manager, RunEvent, WebviewUrl, WebviewWindowBuilder};
@@ -41,6 +41,14 @@ impl Default for ShellConfig {
 }
 
 #[derive(Debug, Clone, Serialize)]
+pub struct DiskInfo {
+    pub name: String,
+    pub mount_point: String,
+    pub used_gb: f32,
+    pub total_gb: f32,
+}
+
+#[derive(Debug, Clone, Serialize)]
 pub struct SystemTelemetry {
     pub cpu_percent: f32,
     pub ram_used_gb: f32,
@@ -62,6 +70,7 @@ pub struct SystemTelemetry {
     pub active_window_title: String,
     pub os_version: String,
     pub cpu_brand: String,
+    pub disks: Vec<DiskInfo>,
 }
 
 pub struct AppState {
@@ -148,6 +157,13 @@ fn position_shell_windows(app: &AppHandle, state: &AppState) {
             (logical_h * 0.16).max(60.0),
         ));
     }
+
+    if let Some(widgets) = app.get_webview_window("widgets") {
+        let wid_w = (logical_w * 0.44).clamp(440.0, 760.0);
+        let wid_h = (logical_h - 148.0).max(400.0);
+        let _ = widgets.set_size(LogicalSize::new(wid_w, wid_h));
+        let _ = widgets.set_position(LogicalPosition::new(18.0, 48.0));
+    }
 }
 
 fn toggle_window_by_label(app: &AppHandle, label: &str) {
@@ -193,6 +209,30 @@ fn get_system_telemetry(state: tauri::State<'_, AppState>) -> SystemTelemetry {
         (cpu, used, total, brand)
     };
 
+    let disks_list = Disks::new_with_refreshed_list();
+    let disks: Vec<DiskInfo> = disks_list
+        .iter()
+        .filter(|d| d.total_space() > 0)
+        .take(4)
+        .map(|d| {
+            let total_gb = d.total_space() as f32 / (1024.0 * 1024.0 * 1024.0);
+            let avail_gb = d.available_space() as f32 / (1024.0 * 1024.0 * 1024.0);
+            let mount = d.mount_point().to_string_lossy().to_string();
+            let raw_name = d.name().to_string_lossy().to_string();
+            let name = if raw_name.is_empty() {
+                format!("Local Disk ({mount})")
+            } else {
+                raw_name
+            };
+            DiskInfo {
+                name,
+                mount_point: mount,
+                used_gb: (total_gb - avail_gb).max(0.0),
+                total_gb,
+            }
+        })
+        .collect();
+
     let gpu = win_shell::get_nvidia_gpu_stats();
     let (battery_percent, is_charging) = win_shell::get_battery_info();
     let (active_app_name, active_window_title) = win_shell::get_active_window_info();
@@ -224,6 +264,7 @@ fn get_system_telemetry(state: tauri::State<'_, AppState>) -> SystemTelemetry {
         active_window_title,
         os_version: "Windows 11 Pro".into(),
         cpu_brand,
+        disks,
     }
 }
 
