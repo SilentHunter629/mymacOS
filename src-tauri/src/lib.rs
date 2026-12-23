@@ -10,6 +10,10 @@ use tauri::{AppHandle, LogicalPosition, LogicalSize, Manager, RunEvent, WebviewU
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
 use win_shell::{InstalledApp, RunningWindow};
 
+fn default_browser_name() -> String {
+    "edge".into()
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ShellConfig {
     pub taskbar_hidden: bool,
@@ -18,6 +22,8 @@ pub struct ShellConfig {
     pub dock_magnification: bool,
     pub show_hw_telemetry: bool,
     pub default_message_channel: String,
+    #[serde(default = "default_browser_name")]
+    pub default_browser: String,
 }
 
 impl Default for ShellConfig {
@@ -29,6 +35,7 @@ impl Default for ShellConfig {
             dock_magnification: true,
             show_hw_telemetry: true,
             default_message_channel: "google-messages".into(),
+            default_browser: "edge".into(),
         }
     }
 }

@@ -1,8 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import {
-  BrowserIcon,
+  BrowserBrandIcon,
   CodeIcon,
-  FinderIcon,
+  FilesPrismIcon,
   GenericWindowIcon,
   GpuMonitorIcon,
   LaunchpadIcon,
@@ -12,7 +12,9 @@ import {
   TrashIcon,
 } from './AppIcons';
 import {
+  DefaultBrowser,
   focusWindow,
+  getShellConfig,
   launchApp,
   listOpenWindows,
   runSystemAction,
@@ -35,7 +37,14 @@ interface DockProps {
   onOpenSettings?: () => void;
   unreadMessages?: number;
   magnification?: boolean;
+  defaultBrowser?: DefaultBrowser;
 }
+
+const BROWSER_META: Record<DefaultBrowser, { label: string; exe: string; proc: string }> = {
+  edge: { label: 'Microsoft Edge', exe: 'msedge.exe', proc: 'msedge' },
+  chrome: { label: 'Google Chrome', exe: 'chrome.exe', proc: 'chrome' },
+  firefox: { label: 'Firefox', exe: 'firefox.exe', proc: 'firefox' },
+};
 
 export const Dock: React.FC<DockProps> = ({
   onOpenMessages,
@@ -43,17 +52,30 @@ export const Dock: React.FC<DockProps> = ({
   onOpenSettings,
   unreadMessages = 3,
   magnification = true,
+  defaultBrowser,
 }) => {
   const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
   const [bouncingId, setBouncingId] = useState<string | null>(null);
   const [runningWindows, setRunningWindows] = useState<RunningWindow[]>([]);
+  const [browser, setBrowser] = useState<DefaultBrowser>(defaultBrowser ?? 'edge');
+
+  useEffect(() => {
+    if (defaultBrowser) {
+      setBrowser(defaultBrowser);
+    }
+  }, [defaultBrowser]);
 
   useEffect(() => {
     let mounted = true;
     const poll = async () => {
       try {
-        const wins = await listOpenWindows();
-        if (mounted) setRunningWindows(wins);
+        const [wins, cfg] = await Promise.all([listOpenWindows(), getShellConfig()]);
+        if (mounted) {
+          setRunningWindows(wins);
+          if (!defaultBrowser && cfg.default_browser) {
+            setBrowser(cfg.default_browser);
+          }
+        }
       } catch {
         // Ignore transient polling errors
       }
@@ -64,7 +86,7 @@ export const Dock: React.FC<DockProps> = ({
       mounted = false;
       clearInterval(id);
     };
-  }, []);
+  }, [defaultBrowser]);
 
   const triggerBounce = (id: string, fn: () => void) => {
     setBouncingId(id);
@@ -75,11 +97,13 @@ export const Dock: React.FC<DockProps> = ({
   const hasProcess = (needle: string) =>
     runningWindows.some((w) => w.process_name.toLowerCase().includes(needle));
 
+  const activeBrowser = BROWSER_META[browser];
+
   const pinnedItems: DockItem[] = [
     {
-      id: 'finder',
-      label: 'Finder (Explorer)',
-      icon: <FinderIcon className="w-full h-full" />,
+      id: 'files',
+      label: 'Files (Desktop & Drives)',
+      icon: <FilesPrismIcon className="w-full h-full" />,
       running: true,
       onClick: () => runSystemAction('explorer'),
     },
@@ -99,10 +123,10 @@ export const Dock: React.FC<DockProps> = ({
     },
     {
       id: 'browser',
-      label: 'Browser',
-      icon: <BrowserIcon className="w-full h-full" />,
-      running: hasProcess('edge') || hasProcess('chrome'),
-      onClick: () => launchApp('msedge.exe'),
+      label: activeBrowser.label,
+      icon: <BrowserBrandIcon browser={browser} className="w-full h-full" />,
+      running: hasProcess(activeBrowser.proc),
+      onClick: () => launchApp(activeBrowser.exe),
     },
     {
       id: 'terminal',

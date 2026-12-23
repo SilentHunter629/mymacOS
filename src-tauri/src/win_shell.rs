@@ -142,13 +142,16 @@ mod platform {
     fn friendly_app_name(process_name: &str) -> String {
         let lower = process_name.to_lowercase();
         if lower.contains("explorer") {
-            return "Finder".to_string();
+            return "Files".to_string();
         }
         if lower.contains("msedge") {
             return "Microsoft Edge".to_string();
         }
         if lower.contains("chrome") {
             return "Google Chrome".to_string();
+        }
+        if lower.contains("firefox") {
+            return "Firefox".to_string();
         }
         if lower.contains("code") {
             return "VS Code".to_string();
@@ -166,7 +169,7 @@ mod platform {
         let mut chars = stem.chars();
         match chars.next() {
             Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
-            None => "Finder".to_string(),
+            None => "Files".to_string(),
         }
     }
 

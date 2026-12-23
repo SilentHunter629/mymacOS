@@ -38,6 +38,8 @@ export interface InstalledApp {
   category: string;
 }
 
+export type DefaultBrowser = 'edge' | 'chrome' | 'firefox';
+
 export interface ShellConfig {
   taskbar_hidden: boolean;
   appbar_reserved: boolean;
@@ -45,6 +47,7 @@ export interface ShellConfig {
   dock_magnification: boolean;
   show_hw_telemetry: boolean;
   default_message_channel: string;
+  default_browser: DefaultBrowser;
 }
 
 export function isTauriRuntime(): boolean {
@@ -169,6 +172,7 @@ export async function getShellConfig(): Promise<ShellConfig> {
       dock_magnification: true,
       show_hw_telemetry: true,
       default_message_channel: 'google-messages',
+      default_browser: 'edge',
     };
   }
   return invoke<ShellConfig>('get_shell_config');

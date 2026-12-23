@@ -12,10 +12,10 @@ export const App: React.FC = () => {
   const [windowLabel, setWindowLabel] = useState<string>('desktop-preview');
   const [glassTheme, setGlassTheme] = useState<'dark' | 'light'>('dark');
 
-  // Interactive preview state when viewed in a standard browser
+  // Interactive preview starts cleanly on the Desktop Home Screen
   const [showCC, setShowCC] = useState(false);
   const [showSpotlight, setShowSpotlight] = useState(false);
-  const [showMessages, setShowMessages] = useState(true);
+  const [showMessages, setShowMessages] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
 
   useEffect(() => {

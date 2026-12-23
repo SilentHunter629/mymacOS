@@ -112,7 +112,7 @@ export const SettingsApp: React.FC<SettingsAppProps> = ({
                   }}
                   className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
                     config?.glass_theme === mode
-                      ? 'bg-sky-500/75 border-sky-300/70 text-white shadow'
+                      ? 'bg-[#0a84ff] border-sky-300/60 text-white shadow'
                       : 'bg-white/8 border-white/15 hover:bg-white/14'
                   }`}
                 >
@@ -124,6 +124,36 @@ export const SettingsApp: React.FC<SettingsAppProps> = ({
                       ? 'Obsidian translucent blur with specular edges'
                       : 'Frosted crystal ice with luminous highlights'}
                   </div>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Default Browser (Edge / Chrome / Firefox) */}
+          <div className="rounded-2xl p-4 liquid-pill space-y-3">
+            <div className="text-[13px] font-semibold">Default Dock Browser</div>
+            <div className="grid grid-cols-3 gap-2">
+              {(
+                [
+                  ['edge', 'Microsoft Edge'],
+                  ['chrome', 'Google Chrome'],
+                  ['firefox', 'Firefox'],
+                ] as const
+              ).map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => {
+                    if (!config) return;
+                    save({ ...config, default_browser: id });
+                  }}
+                  className={`py-2 px-3 rounded-xl border text-[12.5px] font-medium transition-all cursor-pointer ${
+                    (config?.default_browser ?? 'edge') === id
+                      ? 'bg-[#0a84ff] border-sky-300/60 text-white shadow'
+                      : 'bg-white/8 border-white/15 hover:bg-white/14'
+                  }`}
+                >
+                  {label}
                 </button>
               ))}
             </div>
