@@ -218,6 +218,204 @@ export async function openShellMenu(): Promise<void> {
   return invoke('open_shell_menu');
 }
 
+export interface WifiNetwork {
+  ssid: string;
+  signal_percent: number;
+  auth: string;
+  encryption: string;
+  secured: boolean;
+  connected: boolean;
+  saved: boolean;
+  auto_connect: boolean;
+  band: string;
+}
+
+export interface WifiStatus {
+  interface_name: string;
+  connected: boolean;
+  current_ssid: string;
+  signal_percent: number;
+  band: string;
+  auto_connect: boolean;
+  networks: WifiNetwork[];
+}
+
+export interface WifiActionResult {
+  ok: boolean;
+  message: string;
+}
+
+let mockWifiStatus: WifiStatus = {
+  interface_name: 'Wi-Fi',
+  connected: true,
+  current_ssid: 'Home-WiFi-6E',
+  signal_percent: 94,
+  band: '5 GHz',
+  auto_connect: true,
+  networks: [
+    {
+      ssid: 'Home-WiFi-6E',
+      signal_percent: 94,
+      auth: 'WPA2-Personal',
+      encryption: 'CCMP',
+      secured: true,
+      connected: true,
+      saved: true,
+      auto_connect: true,
+      band: '5 GHz',
+    },
+    {
+      ssid: 'Office-5G',
+      signal_percent: 76,
+      auth: 'WPA3-Personal',
+      encryption: 'CCMP',
+      secured: true,
+      connected: false,
+      saved: true,
+      auto_connect: false,
+      band: '5 GHz',
+    },
+    {
+      ssid: 'CoffeeShop Guest',
+      signal_percent: 62,
+      auth: 'Open',
+      encryption: 'None',
+      secured: false,
+      connected: false,
+      saved: false,
+      auto_connect: false,
+      band: '2.4 GHz',
+    },
+    {
+      ssid: 'Studio-Mesh',
+      signal_percent: 48,
+      auth: 'WPA2-Personal',
+      encryption: 'CCMP',
+      secured: true,
+      connected: false,
+      saved: false,
+      auto_connect: false,
+      band: '5 GHz',
+    },
+  ],
+};
+
+export async function openWifiMenu(x?: number): Promise<void> {
+  if (!isTauriRuntime()) return;
+  return invoke('open_wifi_menu', { x: x ?? null });
+}
+
+export async function wifiScanNetworks(): Promise<WifiStatus> {
+  if (!isTauriRuntime()) {
+    return {
+      ...mockWifiStatus,
+      networks: mockWifiStatus.networks.map((n) => ({ ...n })),
+    };
+  }
+  return invoke<WifiStatus>('wifi_scan_networks');
+}
+
+export async function wifiConnectNetwork(
+  ssid: string,
+  password: string | null,
+  auth: string | null,
+  autoConnect: boolean
+): Promise<WifiActionResult> {
+  if (!isTauriRuntime()) {
+    const clean = ssid.trim();
+    if (!clean) return { ok: false, message: 'Network name cannot be empty.' };
+    let found = false;
+    mockWifiStatus = {
+      ...mockWifiStatus,
+      connected: true,
+      current_ssid: clean,
+      auto_connect: autoConnect,
+      networks: mockWifiStatus.networks.map((n) => {
+        if (n.ssid === clean) {
+          found = true;
+          return { ...n, connected: true, saved: true, auto_connect: autoConnect };
+        }
+        return { ...n, connected: false };
+      }),
+    };
+    if (!found) {
+      mockWifiStatus.networks.unshift({
+        ssid: clean,
+        signal_percent: 82,
+        auth: auth || (password ? 'WPA2-Personal' : 'Open'),
+        encryption: password ? 'CCMP' : 'None',
+        secured: Boolean(password),
+        connected: true,
+        saved: true,
+        auto_connect: autoConnect,
+        band: '5 GHz',
+      });
+    }
+    return { ok: true, message: `Connected to ${clean}.` };
+  }
+  return invoke<WifiActionResult>('wifi_connect_network', {
+    ssid,
+    password: password && password.length > 0 ? password : null,
+    auth: auth ?? null,
+    autoConnect,
+  });
+}
+
+export async function wifiDisconnectNetwork(): Promise<WifiActionResult> {
+  if (!isTauriRuntime()) {
+    mockWifiStatus = {
+      ...mockWifiStatus,
+      connected: false,
+      current_ssid: '',
+      signal_percent: 0,
+      band: '',
+      auto_connect: false,
+      networks: mockWifiStatus.networks.map((n) => ({ ...n, connected: false })),
+    };
+    return { ok: true, message: 'Disconnected from Wi-Fi.' };
+  }
+  return invoke<WifiActionResult>('wifi_disconnect_network');
+}
+
+export async function wifiForgetNetwork(ssid: string): Promise<WifiActionResult> {
+  if (!isTauriRuntime()) {
+    const wasCurrent = mockWifiStatus.current_ssid === ssid;
+    mockWifiStatus = {
+      ...mockWifiStatus,
+      connected: wasCurrent ? false : mockWifiStatus.connected,
+      current_ssid: wasCurrent ? '' : mockWifiStatus.current_ssid,
+      networks: mockWifiStatus.networks.map((n) =>
+        n.ssid === ssid ? { ...n, connected: false, saved: false, auto_connect: false } : n
+      ),
+    };
+    return { ok: true, message: `Forgot saved network ${ssid}.` };
+  }
+  return invoke<WifiActionResult>('wifi_forget_network', { ssid });
+}
+
+export async function wifiSetAutoConnect(
+  ssid: string,
+  autoConnect: boolean
+): Promise<WifiActionResult> {
+  if (!isTauriRuntime()) {
+    mockWifiStatus = {
+      ...mockWifiStatus,
+      auto_connect:
+        mockWifiStatus.current_ssid === ssid ? autoConnect : mockWifiStatus.auto_connect,
+      networks: mockWifiStatus.networks.map((n) =>
+        n.ssid === ssid ? { ...n, auto_connect: autoConnect } : n
+      ),
+    };
+    return {
+      ok: true,
+      message: autoConnect
+        ? `${ssid} will connect automatically.`
+        : `Auto-connect disabled for ${ssid}.`,
+    };
+  }
+  return invoke<WifiActionResult>('wifi_set_auto_connect', { ssid, autoConnect });
+}
+
 export async function setDockMenuOpen(open: boolean): Promise<void> {
   if (!isTauriRuntime()) return;
   return invoke('set_dock_menu_open', { open });

@@ -8,6 +8,7 @@ import {
   isTauriRuntime,
   openActiveAppMenu,
   openShellMenu,
+  openWifiMenu,
   quitShell,
   runSystemAction,
   setLowBatteryMode,
@@ -19,6 +20,7 @@ interface MenuBarProps {
   onToggleControlCenter?: () => void;
   onToggleNotificationCenter?: () => void;
   onToggleSpotlight?: () => void;
+  onToggleWifi?: () => void;
   onOpenMessages?: () => void;
   onOpenSettings?: () => void;
   unreadMessages?: number;
@@ -28,6 +30,7 @@ export const MenuBar: React.FC<MenuBarProps> = ({
   onToggleControlCenter,
   onToggleNotificationCenter,
   onToggleSpotlight,
+  onToggleWifi,
   onOpenMessages,
   onOpenSettings,
 }) => {
@@ -321,11 +324,38 @@ export const MenuBar: React.FC<MenuBarProps> = ({
         )}
 
         {/* Wi-Fi */}
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" className="opacity-90">
-          <path d="M5 12.55a11 11 0 0 1 14.08 0" />
-          <path d="M8.53 16.11a6 6 0 0 1 6.95 0" />
-          <circle cx="12" cy="20" r="1.1" fill="currentColor" stroke="none" />
-        </svg>
+        <button
+          type="button"
+          onClick={(e) => {
+            if (onToggleWifi) {
+              onToggleWifi();
+            } else {
+              const rect = e.currentTarget.getBoundingClientRect();
+              void openWifiMenu(Math.round(rect.right));
+            }
+          }}
+          className="p-0.5 rounded hover:bg-white/15 opacity-90 hover:opacity-100 cursor-pointer transition-colors"
+          title={
+            telemetry?.wifi_connected
+              ? `Wi-Fi: ${telemetry.wifi_name || 'Connected'} — Click to manage`
+              : 'Wi-Fi: Not Connected — Click to connect'
+          }
+        >
+          {telemetry && !telemetry.wifi_connected ? (
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" className="opacity-65">
+              <path d="M5 12.55a11 11 0 0 1 14.08 0" opacity="0.4" />
+              <path d="M8.53 16.11a6 6 0 0 1 6.95 0" opacity="0.4" />
+              <circle cx="12" cy="20" r="1.1" fill="currentColor" stroke="none" opacity="0.5" />
+              <line x1="3" y1="3" x2="21" y2="21" />
+            </svg>
+          ) : (
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+              <path d="M5 12.55a11 11 0 0 1 14.08 0" />
+              <path d="M8.53 16.11a6 6 0 0 1 6.95 0" />
+              <circle cx="12" cy="20" r="1.1" fill="currentColor" stroke="none" />
+            </svg>
+          )}
+        </button>
 
         {/* Application Search */}
         <button

@@ -99,6 +99,20 @@
         "visible": false
       },
       {
+        "label": "wifi-menu",
+        "title": "mymacOS Wi-Fi",
+        "url": "index.html",
+        "width": 340,
+        "height": 478,
+        "decorations": false,
+        "transparent": true,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "resizable": false,
+        "shadow": false,
+        "visible": false
+      },
+      {
         "label": "control-center",
         "title": "mymacOS Control Center",
         "url": "index.html",

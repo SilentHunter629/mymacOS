@@ -14,6 +14,36 @@ pub struct HardwareProfile {
     pub has_nvidia_gpu: bool,
 }
 
+#[derive(Debug, Clone, Serialize)]
+pub struct WifiNetwork {
+    pub ssid: String,
+    pub signal_percent: u8,
+    pub auth: String,
+    pub encryption: String,
+    pub secured: bool,
+    pub connected: bool,
+    pub saved: bool,
+    pub auto_connect: bool,
+    pub band: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct WifiStatus {
+    pub interface_name: String,
+    pub connected: bool,
+    pub current_ssid: String,
+    pub signal_percent: u8,
+    pub band: String,
+    pub auto_connect: bool,
+    pub networks: Vec<WifiNetwork>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct WifiActionResult {
+    pub ok: bool,
+    pub message: String,
+}
+
 fn is_placeholder_hw_str(s: &str) -> bool {
     let lower = s.trim().to_lowercase();
     lower.is_empty()
@@ -433,7 +463,8 @@ mod platform {
     use super::{
         build_device_names, clean_cpu_names, pick_primary_gpu, seed_hardware_profile,
         ActiveAppTarget, ForegroundSurface, GpuTelemetry, HardwareProfile, InstalledApp,
-        RunningWindow, StoreActionResult, StoreApp, WindowsNotification,
+        RunningWindow, StoreActionResult, StoreApp, WifiActionResult, WifiNetwork, WifiStatus,
+        WindowsNotification,
     };
     use std::collections::HashMap;
     use std::ffi::{CStr, CString, OsStr};
@@ -2626,13 +2657,593 @@ $fam = if ($cs -and $cs.SystemFamily) { $cs.SystemFamily } elseif ($bios) { $bio
 
         profile
     }
+
+    static WIFI_SUMMARY_CACHE: OnceLock<Mutex<(std::time::Instant, bool, String)>> =
+        OnceLock::new();
+
+    fn xml_escape(input: &str) -> String {
+        input
+            .replace('&', "&amp;")
+            .replace('<', "&lt;")
+            .replace('>', "&gt;")
+            .replace('"', "&quot;")
+            .replace('\'', "&apos;")
+    }
+
+    fn ssid_to_hex(ssid: &str) -> String {
+        let mut out = String::with_capacity(ssid.len() * 2);
+        for b in ssid.as_bytes() {
+            out.push_str(&format!("{:02X}", b));
+        }
+        out
+    }
+
+    fn parse_kv_line(line: &str) -> Option<(&str, &str)> {
+        let (k, v) = line.split_once(':')?;
+        Some((k.trim(), v.trim()))
+    }
+
+    fn parse_wifi_interface_output(stdout: &str) -> (String, bool, String, u8, String, bool) {
+        let mut iface = "Wi-Fi".to_string();
+        let mut connected = false;
+        let mut ssid = String::new();
+        let mut signal: u8 = 0;
+        let mut band = String::new();
+        let mut auto_connect = false;
+
+        for line in stdout.lines() {
+            let Some((k, v)) = parse_kv_line(line) else {
+                continue;
+            };
+            if k.eq_ignore_ascii_case("Name") && !v.is_empty() {
+                iface = v.to_string();
+            } else if k.eq_ignore_ascii_case("State") {
+                connected = v.eq_ignore_ascii_case("connected");
+            } else if k.eq_ignore_ascii_case("SSID") && !v.is_empty() {
+                ssid = v.to_string();
+            } else if k.eq_ignore_ascii_case("Signal") {
+                let num = v.trim_end_matches('%').trim();
+                if let Ok(p) = num.parse::<u8>() {
+                    signal = p.min(100);
+                }
+            } else if k.eq_ignore_ascii_case("Band") && !v.is_empty() {
+                band = v.to_string();
+            } else if k.eq_ignore_ascii_case("Connection mode") {
+                auto_connect = v.to_lowercase().contains("auto");
+            }
+        }
+
+        if !connected {
+            ssid.clear();
+            signal = 0;
+            band.clear();
+            auto_connect = false;
+        }
+        (iface, connected, ssid, signal, band, auto_connect)
+    }
+
+    pub fn invalidate_wifi_cache() {
+        if let Some(cache) = WIFI_SUMMARY_CACHE.get() {
+            if let Ok(mut guard) = cache.lock() {
+                if let Some(past) = std::time::Instant::now()
+                    .checked_sub(std::time::Duration::from_secs(60))
+                {
+                    guard.0 = past;
+                }
+            }
+        }
+    }
+
+    pub fn get_wifi_quick_summary() -> (bool, String) {
+        let cache = WIFI_SUMMARY_CACHE.get_or_init(|| {
+            let past = std::time::Instant::now()
+                .checked_sub(std::time::Duration::from_secs(60))
+                .unwrap_or_else(std::time::Instant::now);
+            Mutex::new((past, false, String::new()))
+        });
+        if let Ok(guard) = cache.lock() {
+            if guard.0.elapsed() < std::time::Duration::from_secs(4) {
+                return (guard.1, guard.2.clone());
+            }
+        }
+
+        let mut connected = false;
+        let mut ssid = String::new();
+        if let Ok(out) = Command::new("netsh")
+            .args(["wlan", "show", "interfaces"])
+            .creation_flags(CREATE_NO_WINDOW)
+            .output()
+        {
+            let text = String::from_utf8_lossy(&out.stdout);
+            let (_, c, s, _, _, _) = parse_wifi_interface_output(&text);
+            connected = c;
+            ssid = s;
+        }
+
+        if let Ok(mut guard) = cache.lock() {
+            *guard = (std::time::Instant::now(), connected, ssid.clone());
+        }
+        (connected, ssid)
+    }
+
+    fn saved_wifi_profiles() -> std::collections::HashSet<String> {
+        let mut set = std::collections::HashSet::new();
+        let Ok(out) = Command::new("netsh")
+            .args(["wlan", "show", "profiles"])
+            .creation_flags(CREATE_NO_WINDOW)
+            .output()
+        else {
+            return set;
+        };
+        let text = String::from_utf8_lossy(&out.stdout);
+        for line in text.lines() {
+            let Some((k, v)) = parse_kv_line(line) else {
+                continue;
+            };
+            if k.to_lowercase().contains("profile") && !v.is_empty() {
+                set.insert(v.to_string());
+            }
+        }
+        set
+    }
+
+    fn profile_auto_connect_flag(ssid: &str) -> bool {
+        let Ok(out) = Command::new("netsh")
+            .args(["wlan", "show", "profile", &format!("name={ssid}")])
+            .creation_flags(CREATE_NO_WINDOW)
+            .output()
+        else {
+            return true;
+        };
+        let text = String::from_utf8_lossy(&out.stdout);
+        for line in text.lines() {
+            let Some((k, v)) = parse_kv_line(line) else {
+                continue;
+            };
+            if k.eq_ignore_ascii_case("Connection mode") {
+                return v.to_lowercase().contains("auto");
+            }
+        }
+        true
+    }
+
+    pub fn scan_wifi_status() -> WifiStatus {
+        let (interface_name, connected, current_ssid, current_signal, current_band, current_auto) =
+            Command::new("netsh")
+                .args(["wlan", "show", "interfaces"])
+                .creation_flags(CREATE_NO_WINDOW)
+                .output()
+                .map(|o| parse_wifi_interface_output(&String::from_utf8_lossy(&o.stdout)))
+                .unwrap_or_else(|_| ("Wi-Fi".into(), false, String::new(), 0, String::new(), false));
+
+        if let Some(cache) = WIFI_SUMMARY_CACHE.get() {
+            if let Ok(mut guard) = cache.lock() {
+                *guard = (std::time::Instant::now(), connected, current_ssid.clone());
+            }
+        }
+
+        let saved_profiles = saved_wifi_profiles();
+        let mut by_ssid: HashMap<String, WifiNetwork> = HashMap::new();
+
+        if let Ok(out) = Command::new("netsh")
+            .args(["wlan", "show", "networks", "mode=bssid"])
+            .creation_flags(CREATE_NO_WINDOW)
+            .output()
+        {
+            let text = String::from_utf8_lossy(&out.stdout);
+            let mut cur_ssid: Option<String> = None;
+            let mut cur_auth = "WPA2-Personal".to_string();
+            let mut cur_enc = "CCMP".to_string();
+            let mut cur_sig: u8 = 0;
+            let mut cur_band = String::new();
+
+            let flush = |map: &mut HashMap<String, WifiNetwork>,
+                         ssid_opt: &Option<String>,
+                         auth: &str,
+                         enc: &str,
+                         sig: u8,
+                         band: &str| {
+                let Some(ssid) = ssid_opt.as_ref() else {
+                    return;
+                };
+                if ssid.is_empty() {
+                    return;
+                }
+                let is_conn = connected && ssid.eq_ignore_ascii_case(&current_ssid);
+                let is_saved = saved_profiles.contains(ssid);
+                let secured = !auth.to_lowercase().contains("open");
+                let entry = map.entry(ssid.clone()).or_insert_with(|| WifiNetwork {
+                    ssid: ssid.clone(),
+                    signal_percent: sig,
+                    auth: auth.to_string(),
+                    encryption: enc.to_string(),
+                    secured,
+                    connected: is_conn,
+                    saved: is_saved,
+                    auto_connect: if is_conn { current_auto } else { is_saved },
+                    band: band.to_string(),
+                });
+                if sig > entry.signal_percent {
+                    entry.signal_percent = sig;
+                    if !band.is_empty() {
+                        entry.band = band.to_string();
+                    }
+                }
+            };
+
+            for line in text.lines() {
+                let Some((k, v)) = parse_kv_line(line) else {
+                    continue;
+                };
+                if k.starts_with("SSID ") {
+                    flush(&mut by_ssid, &cur_ssid, &cur_auth, &cur_enc, cur_sig, &cur_band);
+                    cur_ssid = if v.is_empty() { None } else { Some(v.to_string()) };
+                    cur_auth = "WPA2-Personal".to_string();
+                    cur_enc = "CCMP".to_string();
+                    cur_sig = 0;
+                    cur_band.clear();
+                } else if cur_ssid.is_some() {
+                    if k.eq_ignore_ascii_case("Authentication") && !v.is_empty() {
+                        cur_auth = v.to_string();
+                    } else if k.eq_ignore_ascii_case("Encryption") && !v.is_empty() {
+                        cur_enc = v.to_string();
+                    } else if k.eq_ignore_ascii_case("Signal") {
+                        let num = v.trim_end_matches('%').trim();
+                        if let Ok(p) = num.parse::<u8>() {
+                            if p > cur_sig {
+                                cur_sig = p.min(100);
+                            }
+                        }
+                    } else if k.eq_ignore_ascii_case("Band") && !v.is_empty() && cur_band.is_empty()
+                    {
+                        cur_band = v.to_string();
+                    }
+                }
+            }
+            flush(&mut by_ssid, &cur_ssid, &cur_auth, &cur_enc, cur_sig, &cur_band);
+        }
+
+        if connected && !current_ssid.is_empty() {
+            let entry = by_ssid.entry(current_ssid.clone()).or_insert_with(|| WifiNetwork {
+                ssid: current_ssid.clone(),
+                signal_percent: current_signal,
+                auth: "WPA2-Personal".into(),
+                encryption: "CCMP".into(),
+                secured: true,
+                connected: true,
+                saved: saved_profiles.contains(&current_ssid),
+                auto_connect: current_auto,
+                band: current_band.clone(),
+            });
+            entry.connected = true;
+            entry.auto_connect = current_auto;
+            if current_signal > entry.signal_percent {
+                entry.signal_percent = current_signal;
+            }
+            if !current_band.is_empty() {
+                entry.band = current_band.clone();
+            }
+        }
+
+        // Populate accurate auto_connect flag for saved nearby networks
+        for net in by_ssid.values_mut() {
+            if net.saved && !net.connected {
+                net.auto_connect = profile_auto_connect_flag(&net.ssid);
+            }
+        }
+
+        let mut networks: Vec<WifiNetwork> = by_ssid.into_values().collect();
+        networks.sort_by(|a, b| {
+            b.connected
+                .cmp(&a.connected)
+                .then_with(|| b.saved.cmp(&a.saved))
+                .then_with(|| b.signal_percent.cmp(&a.signal_percent))
+                .then_with(|| a.ssid.to_lowercase().cmp(&b.ssid.to_lowercase()))
+        });
+
+        WifiStatus {
+            interface_name,
+            connected,
+            current_ssid,
+            signal_percent: current_signal,
+            band: current_band,
+            auto_connect: current_auto,
+            networks,
+        }
+    }
+
+    fn build_wlan_profile_xml(
+        ssid: &str,
+        password: Option<&str>,
+        auth_mode: &str,
+        encryption: &str,
+        auto_connect: bool,
+    ) -> String {
+        let escaped_ssid = xml_escape(ssid);
+        let hex_ssid = ssid_to_hex(ssid);
+        let conn_mode = if auto_connect { "auto" } else { "manual" };
+        let shared_key_xml = match password {
+            Some(pw) if !pw.is_empty() && auth_mode != "open" => format!(
+                "<sharedKey><keyType>passPhrase</keyType><protected>false</protected><keyMaterial>{}</keyMaterial></sharedKey>",
+                xml_escape(pw)
+            ),
+            _ => String::new(),
+        };
+
+        format!(
+            r#"<?xml version="1.0"?>
+<WLANProfile xmlns="http://www.microsoft.com/networking/WLAN/profile/v1">
+  <name>{escaped_ssid}</name>
+  <SSIDConfig>
+    <SSID>
+      <hex>{hex_ssid}</hex>
+      <name>{escaped_ssid}</name>
+    </SSID>
+  </SSIDConfig>
+  <connectionType>ESS</connectionType>
+  <connectionMode>{conn_mode}</connectionMode>
+  <MSM>
+    <security>
+      <authEncryption>
+        <authentication>{auth_mode}</authentication>
+        <encryption>{encryption}</encryption>
+        <useOneX>false</useOneX>
+      </authEncryption>
+      {shared_key_xml}
+    </security>
+  </MSM>
+</WLANProfile>"#
+        )
+    }
+
+    fn add_wlan_profile_xml(xml: &str) -> Result<(), String> {
+        let ts = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let tmp_path = std::env::temp_dir().join(format!("mymacos_wlan_{ts}.xml"));
+        std::fs::write(&tmp_path, xml)
+            .map_err(|e| format!("Failed to prepare Wi-Fi profile: {e}"))?;
+
+        let arg = format!("filename={}", tmp_path.to_string_lossy());
+        let out = Command::new("netsh")
+            .args(["wlan", "add", "profile", &arg, "user=current"])
+            .creation_flags(CREATE_NO_WINDOW)
+            .output();
+
+        // Always wipe temporary XML immediately so password never remains on disk
+        let _ = std::fs::remove_file(&tmp_path);
+
+        match out {
+            Ok(res) if res.status.success() => Ok(()),
+            Ok(res) => {
+                let msg = String::from_utf8_lossy(&res.stdout).trim().to_string();
+                Err(if msg.is_empty() {
+                    "Windows rejected the Wi-Fi profile.".into()
+                } else {
+                    msg
+                })
+            }
+            Err(e) => Err(format!("Could not run netsh: {e}")),
+        }
+    }
+
+    pub fn wifi_connect(
+        ssid: &str,
+        password: Option<&str>,
+        auth_hint: Option<&str>,
+        auto_connect: bool,
+    ) -> WifiActionResult {
+        let clean_ssid = ssid.trim();
+        if clean_ssid.is_empty() {
+            return WifiActionResult {
+                ok: false,
+                message: "Network name cannot be empty.".into(),
+            };
+        }
+
+        let saved = saved_wifi_profiles().contains(clean_ssid);
+        let has_new_password = password.map(|p| !p.is_empty()).unwrap_or(false);
+        let auth_lower = auth_hint.unwrap_or("").to_lowercase();
+        let is_open = auth_lower.contains("open");
+
+        if !saved || has_new_password {
+            if !is_open && !has_new_password {
+                return WifiActionResult {
+                    ok: false,
+                    message: "Enter the Wi-Fi password to join this network.".into(),
+                };
+            }
+
+            let primary_auth = if is_open {
+                ("open", "none")
+            } else if auth_lower.contains("wpa3") {
+                ("WPA3SAE", "AES")
+            } else {
+                ("WPA2PSK", "AES")
+            };
+
+            let xml = build_wlan_profile_xml(
+                clean_ssid,
+                password,
+                primary_auth.0,
+                primary_auth.1,
+                auto_connect,
+            );
+            if let Err(err) = add_wlan_profile_xml(&xml) {
+                // Fallback to WPA2PSK if WPA3SAE profile rejected by adapter/AP
+                if primary_auth.0 == "WPA3SAE" {
+                    let fallback_xml = build_wlan_profile_xml(
+                        clean_ssid,
+                        password,
+                        "WPA2PSK",
+                        "AES",
+                        auto_connect,
+                    );
+                    if let Err(err2) = add_wlan_profile_xml(&fallback_xml) {
+                        return WifiActionResult {
+                            ok: false,
+                            message: err2,
+                        };
+                    }
+                } else {
+                    return WifiActionResult {
+                        ok: false,
+                        message: err,
+                    };
+                }
+            }
+        } else {
+            let mode = if auto_connect {
+                "connectionmode=auto"
+            } else {
+                "connectionmode=manual"
+            };
+            let _ = Command::new("netsh")
+                .args([
+                    "wlan",
+                    "set",
+                    "profileparameter",
+                    &format!("name={clean_ssid}"),
+                    mode,
+                ])
+                .creation_flags(CREATE_NO_WINDOW)
+                .output();
+        }
+
+        let connect_out = Command::new("netsh")
+            .args([
+                "wlan",
+                "connect",
+                &format!("name={clean_ssid}"),
+                &format!("ssid={clean_ssid}"),
+            ])
+            .creation_flags(CREATE_NO_WINDOW)
+            .output();
+
+        invalidate_wifi_cache();
+
+        match connect_out {
+            Ok(res) if res.status.success() => {
+                // Brief wait for Windows WLAN association
+                std::thread::sleep(std::time::Duration::from_millis(1200));
+                invalidate_wifi_cache();
+                WifiActionResult {
+                    ok: true,
+                    message: if auto_connect {
+                        format!("Connecting to {clean_ssid} (saved for auto-connect).")
+                    } else {
+                        format!("Connecting to {clean_ssid} (manual connect).")
+                    },
+                }
+            }
+            Ok(res) => {
+                let msg = String::from_utf8_lossy(&res.stdout).trim().to_string();
+                WifiActionResult {
+                    ok: false,
+                    message: if msg.is_empty() {
+                        format!("Could not connect to {clean_ssid}.")
+                    } else {
+                        msg
+                    },
+                }
+            }
+            Err(e) => WifiActionResult {
+                ok: false,
+                message: format!("Failed to invoke Wi-Fi connect: {e}"),
+            },
+        }
+    }
+
+    pub fn wifi_disconnect() -> WifiActionResult {
+        let out = Command::new("netsh")
+            .args(["wlan", "disconnect"])
+            .creation_flags(CREATE_NO_WINDOW)
+            .output();
+        invalidate_wifi_cache();
+        match out {
+            Ok(res) if res.status.success() => WifiActionResult {
+                ok: true,
+                message: "Disconnected from Wi-Fi.".into(),
+            },
+            Ok(res) => WifiActionResult {
+                ok: false,
+                message: String::from_utf8_lossy(&res.stdout).trim().to_string(),
+            },
+            Err(e) => WifiActionResult {
+                ok: false,
+                message: format!("Failed to disconnect Wi-Fi: {e}"),
+            },
+        }
+    }
+
+    pub fn wifi_forget_profile(ssid: &str) -> WifiActionResult {
+        let clean = ssid.trim();
+        let out = Command::new("netsh")
+            .args(["wlan", "delete", "profile", &format!("name={clean}")])
+            .creation_flags(CREATE_NO_WINDOW)
+            .output();
+        invalidate_wifi_cache();
+        match out {
+            Ok(res) if res.status.success() => WifiActionResult {
+                ok: true,
+                message: format!("Forgot saved network {clean}."),
+            },
+            Ok(res) => WifiActionResult {
+                ok: false,
+                message: String::from_utf8_lossy(&res.stdout).trim().to_string(),
+            },
+            Err(e) => WifiActionResult {
+                ok: false,
+                message: format!("Could not forget {clean}: {e}"),
+            },
+        }
+    }
+
+    pub fn wifi_set_auto_connect(ssid: &str, auto_connect: bool) -> WifiActionResult {
+        let clean = ssid.trim();
+        let mode = if auto_connect {
+            "connectionmode=auto"
+        } else {
+            "connectionmode=manual"
+        };
+        let out = Command::new("netsh")
+            .args([
+                "wlan",
+                "set",
+                "profileparameter",
+                &format!("name={clean}"),
+                mode,
+            ])
+            .creation_flags(CREATE_NO_WINDOW)
+            .output();
+        match out {
+            Ok(res) if res.status.success() => WifiActionResult {
+                ok: true,
+                message: if auto_connect {
+                    format!("{clean} will connect automatically.")
+                } else {
+                    format!("Auto-connect disabled for {clean}.")
+                },
+            },
+            Ok(res) => WifiActionResult {
+                ok: false,
+                message: String::from_utf8_lossy(&res.stdout).trim().to_string(),
+            },
+            Err(e) => WifiActionResult {
+                ok: false,
+                message: format!("Could not update auto-connect: {e}"),
+            },
+        }
+    }
 }
 
 #[cfg(not(target_os = "windows"))]
 mod platform {
     use super::{
         seed_hardware_profile, ActiveAppTarget, ForegroundSurface, GpuTelemetry, HardwareProfile,
-        InstalledApp, RunningWindow, StoreActionResult, StoreApp, WindowsNotification,
+        InstalledApp, RunningWindow, StoreActionResult, StoreApp, WifiActionResult, WifiNetwork,
+        WifiStatus, WindowsNotification,
     };
 
     pub fn set_taskbar_hidden(hidden: bool) -> bool {
@@ -2752,6 +3363,59 @@ mod platform {
     }
     pub fn detect_hardware_profile(fallback_cpu: &str, fallback_os: &str) -> HardwareProfile {
         seed_hardware_profile(fallback_cpu, fallback_os)
+    }
+    pub fn get_wifi_quick_summary() -> (bool, String) {
+        (true, "Home-WiFi-6E".into())
+    }
+    pub fn scan_wifi_status() -> WifiStatus {
+        WifiStatus {
+            interface_name: "Wi-Fi".into(),
+            connected: true,
+            current_ssid: "Home-WiFi-6E".into(),
+            signal_percent: 94,
+            band: "5 GHz".into(),
+            auto_connect: true,
+            networks: vec![WifiNetwork {
+                ssid: "Home-WiFi-6E".into(),
+                signal_percent: 94,
+                auth: "WPA2-Personal".into(),
+                encryption: "CCMP".into(),
+                secured: true,
+                connected: true,
+                saved: true,
+                auto_connect: true,
+                band: "5 GHz".into(),
+            }],
+        }
+    }
+    pub fn wifi_connect(
+        ssid: &str,
+        _password: Option<&str>,
+        _auth_hint: Option<&str>,
+        _auto_connect: bool,
+    ) -> WifiActionResult {
+        WifiActionResult {
+            ok: true,
+            message: format!("Connected to {ssid} (preview)."),
+        }
+    }
+    pub fn wifi_disconnect() -> WifiActionResult {
+        WifiActionResult {
+            ok: true,
+            message: "Disconnected from Wi-Fi (preview).".into(),
+        }
+    }
+    pub fn wifi_forget_profile(ssid: &str) -> WifiActionResult {
+        WifiActionResult {
+            ok: true,
+            message: format!("Forgot {ssid} (preview)."),
+        }
+    }
+    pub fn wifi_set_auto_connect(ssid: &str, auto_connect: bool) -> WifiActionResult {
+        WifiActionResult {
+            ok: true,
+            message: format!("Auto-connect set to {auto_connect} for {ssid} (preview)."),
+        }
     }
 }
 

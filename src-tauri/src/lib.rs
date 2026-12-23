@@ -14,7 +14,7 @@ use tauri::{
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
 use win_shell::{
     ActiveAppTarget, HardwareProfile, InstalledApp, RunningWindow, StoreActionResult, StoreApp,
-    WindowsNotification,
+    WifiActionResult, WifiStatus, WindowsNotification,
 };
 
 fn default_browser_name() -> String {
@@ -613,6 +613,7 @@ fn is_shell_chrome_label(label: &str) -> bool {
             | "message-banner"
             | "shell-menu"
             | "app-menu"
+            | "wifi-menu"
             | "widgets"
             | "control-center"
             | "notification-center"
@@ -1059,6 +1060,7 @@ fn evaluate_should_minimize_dock(app: &AppHandle, state: &AppState) -> bool {
                     Some("menubar")
                     | Some("shell-menu")
                     | Some("app-menu")
+                    | Some("wifi-menu")
                     | Some("control-center")
                     | Some("notification-center")
                     | Some("spotlight")
@@ -1609,6 +1611,15 @@ fn get_system_telemetry(state: tauri::State<'_, AppState>) -> SystemTelemetry {
         _ => (hw.gpu_name.clone(), hw.gpu_short.clone()),
     };
 
+    let (wifi_connected, wifi_ssid) = win_shell::get_wifi_quick_summary();
+    let wifi_name = if wifi_connected && !wifi_ssid.is_empty() {
+        wifi_ssid
+    } else if wifi_connected {
+        "Wi-Fi".into()
+    } else {
+        "Not Connected".into()
+    };
+
     SystemTelemetry {
         cpu_percent,
         ram_used_gb,
@@ -1622,8 +1633,8 @@ fn get_system_telemetry(state: tauri::State<'_, AppState>) -> SystemTelemetry {
         is_charging,
         volume_percent,
         brightness_percent,
-        wifi_connected: true,
-        wifi_name: "Wi-Fi".into(),
+        wifi_connected,
+        wifi_name,
         bluetooth_enabled: true,
         dark_mode,
         active_app_name,
@@ -2202,6 +2213,124 @@ fn open_shell_menu(app: AppHandle) {
 }
 
 #[tauri::command]
+fn open_wifi_menu(app: AppHandle, x: Option<f64>) {
+    let Some(wifi_win) = app.get_webview_window("wifi-menu") else {
+        return;
+    };
+    if wifi_win.is_visible().unwrap_or(false) {
+        let _ = wifi_win.hide();
+        return;
+    }
+
+    for other in ["shell-menu", "app-menu", "control-center", "notification-center"] {
+        if let Some(w) = app.get_webview_window(other) {
+            let _ = w.hide();
+        }
+    }
+
+    let monitor = wifi_win
+        .primary_monitor()
+        .ok()
+        .flatten()
+        .or_else(|| wifi_win.current_monitor().ok().flatten());
+    let (mon_x, mon_y, logical_w) = match monitor {
+        Some(m) => {
+            let s = m.scale_factor();
+            (
+                m.position().x as f64 / s,
+                m.position().y as f64 / s,
+                m.size().width as f64 / s,
+            )
+        }
+        None => (0.0, 0.0, 1920.0),
+    };
+
+    let menu_w = 340.0;
+    let menu_h = 478.0;
+    let desired_x = match x {
+        Some(anchor_right) => mon_x + anchor_right - menu_w + 18.0,
+        None => mon_x + logical_w - menu_w - 8.0,
+    };
+    let pos_x = desired_x.clamp(mon_x + 8.0, mon_x + (logical_w - menu_w - 8.0).max(8.0));
+    let pos_y = mon_y + 36.0;
+
+    let _ = wifi_win.set_size(LogicalSize::new(menu_w, menu_h));
+    let _ = wifi_win.set_position(LogicalPosition::new(pos_x, pos_y));
+    let _ = wifi_win.emit("wifi-menu-open", ());
+    let _ = wifi_win.show();
+    let _ = wifi_win.set_focus();
+}
+
+#[tauri::command]
+async fn wifi_scan_networks() -> WifiStatus {
+    tauri::async_runtime::spawn_blocking(win_shell::scan_wifi_status)
+        .await
+        .unwrap_or(WifiStatus {
+            interface_name: "Wi-Fi".into(),
+            connected: false,
+            current_ssid: String::new(),
+            signal_percent: 0,
+            band: String::new(),
+            auto_connect: false,
+            networks: Vec::new(),
+        })
+}
+
+#[tauri::command]
+async fn wifi_connect_network(
+    ssid: String,
+    password: Option<String>,
+    auth: Option<String>,
+    auto_connect: bool,
+) -> WifiActionResult {
+    tauri::async_runtime::spawn_blocking(move || {
+        win_shell::wifi_connect(
+            &ssid,
+            password.as_deref(),
+            auth.as_deref(),
+            auto_connect,
+        )
+    })
+    .await
+    .unwrap_or(WifiActionResult {
+        ok: false,
+        message: "Wi-Fi connection request was interrupted.".into(),
+    })
+}
+
+#[tauri::command]
+async fn wifi_disconnect_network() -> WifiActionResult {
+    tauri::async_runtime::spawn_blocking(win_shell::wifi_disconnect)
+        .await
+        .unwrap_or(WifiActionResult {
+            ok: false,
+            message: "Wi-Fi disconnect request was interrupted.".into(),
+        })
+}
+
+#[tauri::command]
+async fn wifi_forget_network(ssid: String) -> WifiActionResult {
+    tauri::async_runtime::spawn_blocking(move || win_shell::wifi_forget_profile(&ssid))
+        .await
+        .unwrap_or(WifiActionResult {
+            ok: false,
+            message: "Could not remove saved Wi-Fi profile.".into(),
+        })
+}
+
+#[tauri::command]
+async fn wifi_set_auto_connect(ssid: String, auto_connect: bool) -> WifiActionResult {
+    tauri::async_runtime::spawn_blocking(move || {
+        win_shell::wifi_set_auto_connect(&ssid, auto_connect)
+    })
+    .await
+    .unwrap_or(WifiActionResult {
+        ok: false,
+        message: "Could not update auto-connect preference.".into(),
+    })
+}
+
+#[tauri::command]
 fn set_low_battery_mode(
     enabled: bool,
     app: AppHandle,
@@ -2402,6 +2531,7 @@ pub fn run() {
                                     "message-banner",
                                     "shell-menu",
                                     "app-menu",
+                                    "wifi-menu",
                                     "control-center",
                                     "notification-center",
                                     "spotlight",
@@ -2580,10 +2710,11 @@ pub fn run() {
                 }
             });
 
-            // Auto-hide Shell Menu, Active App Menu, Control Center, Notification Center & Spotlight when they lose focus
+            // Auto-hide Shell Menu, Active App Menu, Wi-Fi Menu, Control Center, Notification Center & Spotlight when they lose focus
             for label in [
                 "shell-menu",
                 "app-menu",
+                "wifi-menu",
                 "control-center",
                 "notification-center",
                 "spotlight",
@@ -2727,6 +2858,12 @@ pub fn run() {
             get_active_app_target,
             open_active_app_menu,
             open_shell_menu,
+            open_wifi_menu,
+            wifi_scan_networks,
+            wifi_connect_network,
+            wifi_disconnect_network,
+            wifi_forget_network,
+            wifi_set_auto_connect,
             set_low_battery_mode,
             set_dock_menu_open,
             launch_app,

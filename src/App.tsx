@@ -6,6 +6,7 @@ import { DockPill } from './components/DockPill';
 import { MessageBanner } from './components/MessageBanner';
 import { ShellMenu } from './components/ShellMenu';
 import { ActiveAppMenu } from './components/ActiveAppMenu';
+import { WifiMenu } from './components/WifiMenu';
 import { ControlCenter } from './components/ControlCenter';
 import { Spotlight } from './components/Spotlight';
 import { MessagesApp } from './components/MessagesApp';
@@ -25,6 +26,7 @@ export const App: React.FC = () => {
   const [showSplashPreview, setShowSplashPreview] = useState(true);
   const [showCC, setShowCC] = useState(false);
   const [showNC, setShowNC] = useState(false);
+  const [showWifi, setShowWifi] = useState(false);
   const [showSpotlight, setShowSpotlight] = useState(false);
   const [showMessages, setShowMessages] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
@@ -133,6 +135,14 @@ export const App: React.FC = () => {
     );
   }
 
+  if (windowLabel === 'wifi-menu') {
+    return (
+      <div className={`w-full h-full ${themeClass}`}>
+        <WifiMenu />
+      </div>
+    );
+  }
+
   if (windowLabel === 'control-center') {
     return (
       <div className={`w-full h-full ${themeClass}`}>
@@ -203,11 +213,18 @@ export const App: React.FC = () => {
       <MenuBar
         onToggleControlCenter={() => {
           setShowNC(false);
+          setShowWifi(false);
           setShowCC((p) => !p);
         }}
         onToggleNotificationCenter={() => {
           setShowCC(false);
+          setShowWifi(false);
           setShowNC((p) => !p);
+        }}
+        onToggleWifi={() => {
+          setShowCC(false);
+          setShowNC(false);
+          setShowWifi((p) => !p);
         }}
         onToggleSpotlight={() => setShowSpotlight((p) => !p)}
         onOpenMessages={() => setShowMessages(true)}
@@ -267,6 +284,20 @@ export const App: React.FC = () => {
                   setShowMessages(true);
                 }}
               />
+            </div>
+          </div>
+        )}
+
+        {showWifi && (
+          <div
+            className="absolute inset-0 z-40"
+            onClick={() => setShowWifi(false)}
+          >
+            <div
+              className="absolute top-2 right-24 w-[340px] h-[478px]"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <WifiMenu onClose={() => setShowWifi(false)} />
             </div>
           </div>
         )}
