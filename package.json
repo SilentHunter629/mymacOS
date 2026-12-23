@@ -2,7 +2,7 @@
   "name": "mymacos",
   "private": true,
   "version": "0.1.0",
-  "description": "Liquid Glass macOS-inspired desktop shell & unified SMS/RCS Messages hub for Windows 11 Pro",
+  "description": "Native Liquid Glass macOS-inspired desktop shell for Windows 11 with Curved App Fan, Live Now Playing Control Center, Interactive Wi-Fi, UAC Auto-Yield & Unified Messages Hub",
   "type": "module",
   "scripts": {
     "dev": "vite",

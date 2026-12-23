@@ -1,7 +1,7 @@
 [package]
 name = "mymacos"
 version = "0.1.0"
-description = "mymacOS — Liquid Glass desktop shell & unified SMS/RCS Messages hub for Windows 11 Pro"
+description = "mymacOS — Native Liquid Glass desktop shell for Windows 11 with Curved App Fan, Live Now Playing Control Center, UAC Auto-Yield & Unified Messages Hub"
 authors = ["mymacOS"]
 edition = "2021"
 
