@@ -473,30 +473,6 @@ body,
   animation: shFlourishDraw 0.95s cubic-bezier(0.22, 1, 0.36, 1) 0.08s forwards;
 }
 
-.mymacos-splash-skip {
-  position: fixed;
-  right: 26px;
-  bottom: 24px;
-  z-index: 5;
-  padding: 6px 14px;
-  border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  background: rgba(15, 23, 42, 0.32);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
-  color: rgba(241, 245, 249, 0.78);
-  font-size: 0.76rem;
-  font-weight: 500;
-  cursor: pointer;
-  transition: background 0.18s ease, color 0.18s ease, border-color 0.18s ease;
-}
-
-.mymacos-splash-skip:hover {
-  background: rgba(255, 255, 255, 0.14);
-  border-color: rgba(255, 255, 255, 0.3);
-  color: #ffffff;
-}
-
 .startup-content.phase-leaving > *,
 .mymacos-splash-stage.exiting .startup-content > * {
   animation: shWordSlipOut 0.42s cubic-bezier(0.4, 0, 0.2, 1) forwards !important;

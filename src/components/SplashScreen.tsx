@@ -233,17 +233,6 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ onComplete }) => {
           </div>
         </div>
       </div>
-
-      <button
-        type="button"
-        onClick={(e) => {
-          e.stopPropagation();
-          beginExitDissolve();
-        }}
-        className="mymacos-splash-skip"
-      >
-        Skip
-      </button>
     </div>
   );
 };
