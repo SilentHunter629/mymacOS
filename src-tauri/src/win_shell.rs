@@ -1555,6 +1555,14 @@ mod platform {
         if process_name.to_lowercase().contains("mymacos") {
             return 1;
         }
+        // Only treat real File Explorer folder windows as running Files Management apps;
+        // exclude Windows desktop/taskbar shell windows owned by explorer.exe (Progman, WorkerW, Shell_TrayWnd, etc.).
+        if process_name.eq_ignore_ascii_case("explorer.exe") {
+            let cls = window_class_name(hwnd);
+            if cls != "CabinetWClass" && cls != "ExploreWClass" {
+                return 1;
+            }
+        }
 
         let icon_data_url = extract_exe_icon_data_url(&exe_path);
 

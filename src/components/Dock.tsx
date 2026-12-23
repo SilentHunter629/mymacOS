@@ -292,6 +292,7 @@ export const Dock: React.FC<DockProps> = ({
   const activeBrowser = BROWSER_META[safeBrowser];
 
   const pinnedItemsById = useMemo<Record<string, DockItem>>(() => {
+    const filesWin = findRunningWindow('explorer');
     const browserWin = findRunningWindow(activeBrowser.proc);
     const storeWin = findRunningWindow('winstore');
     const termWin =
@@ -302,11 +303,12 @@ export const Dock: React.FC<DockProps> = ({
         id: 'files',
         label: 'Files Management',
         icon: <FilesPrismIcon className="w-full h-full" />,
-        running: true,
+        running: Boolean(filesWin),
         draggable: true,
-        processName: 'explorer.exe',
+        hwnd: filesWin?.hwnd,
+        processName: filesWin?.process_name || 'explorer.exe',
         canForceStop: false,
-        onClick: () => runSystemAction('explorer'),
+        onClick: () => (filesWin ? focusWindow(filesWin.hwnd) : runSystemAction('explorer')),
       },
       'mission-control': {
         id: 'mission-control',
