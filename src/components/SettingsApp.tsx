@@ -2,7 +2,9 @@ import React, { useEffect, useState } from 'react';
 import {
   Battery,
   Bluetooth,
+  CheckCircle2,
   Cpu,
+  Download,
   ExternalLink,
   HardDrive,
   LayoutGrid,
@@ -11,6 +13,7 @@ import {
   Monitor,
   OctagonX,
   Palette,
+  RefreshCw,
   Search,
   Shield,
   Sliders,
@@ -19,9 +22,12 @@ import {
   Wifi,
 } from 'lucide-react';
 import {
+  checkForUpdates,
   currentWindowAction,
   DefaultBrowser,
+  downloadAndRunUpdate,
   forceStopShell,
+  getDisplayCount,
   getShellConfig,
   getSystemTelemetry,
   hideCurrentWindow,
@@ -36,6 +42,7 @@ import {
   setWindowsTaskbarHidden,
   ShellConfig,
   SystemTelemetry,
+  UpdateCheckResult,
   updateShellConfig,
 } from '../lib/tauriBridge';
 import {
@@ -95,6 +102,11 @@ export const SettingsApp: React.FC<SettingsAppProps> = ({ onClose, onThemeChange
   const [brightness, setBrightness] = useState(84);
   const [volume, setVolume] = useState(68);
   const [powerMode, setPowerMode] = useState<'efficiency' | 'balanced' | 'performance'>('balanced');
+  const [displayCount, setDisplayCount] = useState<number>(1);
+  const [updateInfo, setUpdateInfo] = useState<UpdateCheckResult | null>(null);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [installingUpdate, setInstallingUpdate] = useState(false);
+  const [updateStatus, setUpdateStatus] = useState<string | null>(null);
 
   // Custom Widget Builder inside Settings -> Desktop & Widgets
   const [cwTitle, setCwTitle] = useState('My System Card');
@@ -104,15 +116,51 @@ export const SettingsApp: React.FC<SettingsAppProps> = ({ onClose, onThemeChange
   const [cwLaunch, setCwLaunch] = useState('');
 
   useEffect(() => {
-    Promise.all([getSystemTelemetry(), getShellConfig()])
-      .then(([t, c]) => {
+    Promise.all([
+      getSystemTelemetry(),
+      getShellConfig(),
+      getDisplayCount().catch(() => 1),
+    ])
+      .then(([t, c, displays]) => {
         setTelemetry(t);
         setConfig(c);
         setBrightness(t.brightness_percent);
         setVolume(t.volume_percent);
+        setDisplayCount(displays);
       })
       .catch(() => {});
   }, []);
+
+  const handleCheckForUpdates = async () => {
+    setCheckingUpdate(true);
+    setUpdateStatus(null);
+    try {
+      const res = await checkForUpdates();
+      setUpdateInfo(res);
+    } catch {
+      setUpdateStatus('Could not check GitHub for updates right now.');
+    } finally {
+      setCheckingUpdate(false);
+    }
+  };
+
+  const handleInstallUpdate = async () => {
+    if (!updateInfo?.download_url) return;
+    setInstallingUpdate(true);
+    setUpdateStatus(
+      updateInfo.has_direct_installer
+        ? 'Downloading Windows installer...'
+        : 'Opening latest GitHub build...'
+    );
+    try {
+      const msg = await downloadAndRunUpdate(updateInfo.download_url);
+      setUpdateStatus(msg);
+    } catch (err) {
+      setUpdateStatus(typeof err === 'string' ? err : 'Update download failed.');
+    } finally {
+      setInstallingUpdate(false);
+    }
+  };
 
   const persistWidgets = (next: DesktopWidget[]) => {
     setWidgets(next);
@@ -316,6 +364,75 @@ export const SettingsApp: React.FC<SettingsAppProps> = ({ onClose, onThemeChange
                     <span className="opacity-65">Operating System</span>
                     <span className="text-right font-medium">{telemetry?.os_version || 'Windows'}</span>
                   </div>
+                </div>
+
+                {/* Software Update (macOS-style GitHub Releases & Builds Updater) */}
+                <div className="rounded-2xl p-4 liquid-pill space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <div className="font-semibold text-[13.5px] flex items-center gap-1.5">
+                        <Download className="w-4 h-4 text-[#0a84ff]" />
+                        <span>Software Update</span>
+                      </div>
+                      <div className="text-[11.5px] opacity-65">
+                        Installed: mymacOS v{updateInfo?.current_version || '0.1.0'} · GitHub
+                        Releases &amp; Builds
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={checkingUpdate}
+                      onClick={() => void handleCheckForUpdates()}
+                      className="px-3 py-1.5 rounded-lg bg-[#0a84ff] text-white font-medium hover:brightness-110 disabled:opacity-60 cursor-pointer flex items-center gap-1.5 shrink-0"
+                    >
+                      <RefreshCw className={`w-3.5 h-3.5 ${checkingUpdate ? 'animate-spin' : ''}`} />
+                      <span>{checkingUpdate ? 'Checking…' : 'Check for Updates'}</span>
+                    </button>
+                  </div>
+
+                  {updateInfo && (
+                    <div className="rounded-xl p-3 bg-white/8 border border-white/10 space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="font-semibold text-[12.5px] flex items-center gap-1.5">
+                            {!updateInfo.update_available && (
+                              <CheckCircle2 className="w-3.5 h-3.5 text-[#30d158] shrink-0" />
+                            )}
+                            <span className="truncate">{updateInfo.release_title}</span>
+                          </div>
+                          <div className="text-[11px] opacity-65">
+                            Latest: {updateInfo.latest_version}
+                            {updateInfo.published_at
+                              ? ` · ${new Date(updateInfo.published_at).toLocaleDateString()}`
+                              : ''}
+                          </div>
+                        </div>
+                        {updateInfo.update_available && (
+                          <button
+                            type="button"
+                            disabled={installingUpdate}
+                            onClick={() => void handleInstallUpdate()}
+                            className="px-3 py-1.5 rounded-lg bg-[#30d158] text-white font-semibold hover:brightness-110 disabled:opacity-60 cursor-pointer shrink-0"
+                          >
+                            {installingUpdate
+                              ? 'Updating…'
+                              : updateInfo.has_direct_installer
+                              ? 'Download & Install'
+                              : 'Open Latest Build'}
+                          </button>
+                        )}
+                      </div>
+                      {updateInfo.release_notes && (
+                        <div className="text-[11.5px] opacity-75 whitespace-pre-line line-clamp-3">
+                          {updateInfo.release_notes}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {updateStatus && (
+                    <div className="text-[11.5px] text-sky-400 font-medium">{updateStatus}</div>
+                  )}
                 </div>
 
                 <div className="rounded-2xl p-3.5 liquid-pill flex items-center justify-between">
@@ -916,6 +1033,99 @@ export const SettingsApp: React.FC<SettingsAppProps> = ({ onClose, onThemeChange
                         NVIDIA Control Panel
                       </button>
                     )}
+                  </div>
+                </div>
+
+                {/* Multi-Monitor & Fullscreen Game / Video Behavior */}
+                <div className="rounded-2xl p-4 liquid-pill space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <div className="font-semibold">Multi-Monitor &amp; Fullscreen</div>
+                      <div className="text-[11.5px] opacity-65">
+                        {displayCount} {displayCount === 1 ? 'display' : 'displays'} detected
+                      </div>
+                    </div>
+                    <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-white/12">
+                      {displayCount > 1 ? 'Multi-Display Active' : 'Single Display'}
+                    </span>
+                  </div>
+
+                  <div className="flex items-center justify-between border-t border-white/10 pt-2">
+                    <div>
+                      <div className="font-medium">Auto-hide Menu Bar &amp; Dock in Fullscreen</div>
+                      <div className="text-[11px] opacity-60">
+                        Automatically hides overlays during fullscreen games and videos
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (!config) return;
+                        saveConfig({
+                          ...config,
+                          fullscreen_auto_hide: !(config.fullscreen_auto_hide ?? true),
+                        });
+                      }}
+                      className={`px-3 py-1 rounded-full text-[11.5px] font-semibold cursor-pointer shrink-0 ${
+                        (config?.fullscreen_auto_hide ?? true)
+                          ? 'bg-[#0a84ff] text-white'
+                          : 'bg-white/12'
+                      }`}
+                    >
+                      {(config?.fullscreen_auto_hide ?? true) ? 'On' : 'Off'}
+                    </button>
+                  </div>
+
+                  <div className="flex items-center justify-between border-t border-white/10 pt-2">
+                    <div>
+                      <div className="font-medium">Show Menu Bar on All Displays</div>
+                      <div className="text-[11px] opacity-60">
+                        Extends the Liquid Glass Menu Bar across every connected monitor
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (!config) return;
+                        saveConfig({
+                          ...config,
+                          multi_monitor_menubar: !(config.multi_monitor_menubar ?? true),
+                        });
+                      }}
+                      className={`px-3 py-1 rounded-full text-[11.5px] font-semibold cursor-pointer shrink-0 ${
+                        (config?.multi_monitor_menubar ?? true)
+                          ? 'bg-[#0a84ff] text-white'
+                          : 'bg-white/12'
+                      }`}
+                    >
+                      {(config?.multi_monitor_menubar ?? true) ? 'On' : 'Off'}
+                    </button>
+                  </div>
+
+                  <div className="flex items-center justify-between border-t border-white/10 pt-2">
+                    <div>
+                      <div className="font-medium">Dock Follows Active Display</div>
+                      <div className="text-[11px] opacity-60">
+                        Moves the Dock &amp; Applications Fan to whichever monitor your cursor is on
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (!config) return;
+                        saveConfig({
+                          ...config,
+                          dock_follow_cursor_monitor: !(config.dock_follow_cursor_monitor ?? true),
+                        });
+                      }}
+                      className={`px-3 py-1 rounded-full text-[11.5px] font-semibold cursor-pointer shrink-0 ${
+                        (config?.dock_follow_cursor_monitor ?? true)
+                          ? 'bg-[#0a84ff] text-white'
+                          : 'bg-white/12'
+                      }`}
+                    >
+                      {(config?.dock_follow_cursor_monitor ?? true) ? 'On' : 'Off'}
+                    </button>
                   </div>
                 </div>
               </div>

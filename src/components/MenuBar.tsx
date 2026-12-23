@@ -1,12 +1,14 @@
 import React, { useEffect, useState } from 'react';
 import { listen } from '@tauri-apps/api/event';
 import { MyMacOsBrandMark } from './AppIcons';
+import { MenuBarCategory, MenuBarDropdown } from './MenuBarDropdown';
 import {
   forceStopShell,
   getShellConfig,
   getSystemTelemetry,
   isTauriRuntime,
   openActiveAppMenu,
+  openMenuBarDropdown,
   openShellMenu,
   openWifiMenu,
   quitShell,
@@ -17,6 +19,7 @@ import {
 } from '../lib/tauriBridge';
 
 interface MenuBarProps {
+  secondary?: boolean;
   onToggleControlCenter?: () => void;
   onToggleNotificationCenter?: () => void;
   onToggleSpotlight?: () => void;
@@ -27,6 +30,7 @@ interface MenuBarProps {
 }
 
 export const MenuBar: React.FC<MenuBarProps> = ({
+  secondary = false,
   onToggleControlCenter,
   onToggleNotificationCenter,
   onToggleSpotlight,
@@ -38,6 +42,10 @@ export const MenuBar: React.FC<MenuBarProps> = ({
   const [lowBatteryMode, setLowBatteryModeState] = useState(false);
   const [clock, setClock] = useState('');
   const [menuOpen, setMenuOpen] = useState(false);
+  const [previewDropdown, setPreviewDropdown] = useState<{
+    menu: MenuBarCategory;
+    left: number;
+  } | null>(null);
 
   useEffect(() => {
     const updateClock = () => {
@@ -282,26 +290,61 @@ export const MenuBar: React.FC<MenuBarProps> = ({
             : 'Files'}
         </button>
 
-        <div className="hidden md:flex items-center gap-3 opacity-85 font-normal">
-          {['File', 'Edit', 'View', 'Go', 'Window', 'Help'].map((item) => (
+        <div className="hidden md:flex items-center gap-1.5 opacity-90 font-normal">
+          {(['File', 'Edit', 'View', 'Go', 'Window', 'Help'] as MenuBarCategory[]).map((item) => (
             <button
               key={item}
               type="button"
-              onClick={() =>
-                item === 'Window'
-                  ? toggleShellWindow('settings')
-                  : handleAction('explorer')
-              }
-              className="hover:opacity-100 cursor-pointer"
+              onClick={(e) => {
+                const rect = e.currentTarget.getBoundingClientRect();
+                if (isTauriRuntime()) {
+                  void openMenuBarDropdown(item, Math.round(rect.left));
+                } else {
+                  setPreviewDropdown((prev) =>
+                    prev?.menu === item ? null : { menu: item, left: Math.round(rect.left) }
+                  );
+                }
+              }}
+              className={`px-1.5 py-0.5 rounded-[5px] hover:bg-white/15 hover:opacity-100 transition-colors cursor-pointer ${
+                previewDropdown?.menu === item ? 'bg-white/20 opacity-100' : ''
+              }`}
+              title={`${item} menu for active application`}
             >
               {item}
             </button>
           ))}
         </div>
+
+        {!isTauriRuntime() && previewDropdown && (
+          <div
+            className="fixed inset-0 z-50"
+            onClick={() => setPreviewDropdown(null)}
+          >
+            <div
+              className="fixed top-[34px] w-[248px]"
+              style={{ left: `${previewDropdown.left}px` }}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <MenuBarDropdown
+                initialMenu={previewDropdown.menu}
+                initialAppName={telemetry?.active_app_name || 'Files'}
+                onClose={() => setPreviewDropdown(null)}
+                onOpenSettings={() => {
+                  setPreviewDropdown(null);
+                  onOpenSettings?.();
+                }}
+                onOpenSpotlight={() => {
+                  setPreviewDropdown(null);
+                  onToggleSpotlight?.();
+                }}
+              />
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Right: Expanded System Info Pill + Monochrome SF-style status icons */}
-      <div className="flex items-center gap-2.5 shrink-0">
+      <div className={`flex items-center gap-2.5 shrink-0 ${secondary ? 'opacity-80' : ''}`}>
         {telemetry && (
           <button
             type="button"

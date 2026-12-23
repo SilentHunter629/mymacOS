@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
 import { MenuBar } from './components/MenuBar';
+import { MenuBarDropdown } from './components/MenuBarDropdown';
 import { Dock } from './components/Dock';
 import { DockPill } from './components/DockPill';
 import { AppFan } from './components/AppFan';
@@ -89,10 +90,10 @@ export const App: React.FC = () => {
     );
   }
 
-  if (windowLabel === 'menubar') {
+  if (windowLabel === 'menubar' || windowLabel === 'menubar-secondary') {
     return (
       <div className={`w-full h-full ${themeClass}`}>
-        <MenuBar />
+        <MenuBar secondary={windowLabel === 'menubar-secondary'} />
       </div>
     );
   }
@@ -133,6 +134,14 @@ export const App: React.FC = () => {
     return (
       <div className={`w-full h-full ${themeClass}`}>
         <ActiveAppMenu />
+      </div>
+    );
+  }
+
+  if (windowLabel === 'menubar-dropdown') {
+    return (
+      <div className={`w-full h-full ${themeClass}`}>
+        <MenuBarDropdown />
       </div>
     );
   }

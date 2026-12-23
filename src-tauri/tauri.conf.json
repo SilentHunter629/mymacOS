@@ -99,6 +99,20 @@
         "visible": false
       },
       {
+        "label": "menubar-dropdown",
+        "title": "mymacOS Menu Dropdown",
+        "url": "index.html",
+        "width": 248,
+        "height": 292,
+        "decorations": false,
+        "transparent": true,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "resizable": false,
+        "shadow": false,
+        "visible": false
+      },
+      {
         "label": "wifi-menu",
         "title": "mymacOS Wi-Fi",
         "url": "index.html",

@@ -9,6 +9,8 @@
     "message-banner",
     "shell-menu",
     "app-menu",
+    "menubar-dropdown",
+    "menubar-mon-*",
     "wifi-menu",
     "control-center",
     "app-fan",

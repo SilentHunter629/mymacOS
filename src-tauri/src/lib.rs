@@ -14,7 +14,8 @@ use tauri::{
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
 use win_shell::{
     ActiveAppTarget, HardwareProfile, InstalledApp, NowPlayingMedia, RunningWindow,
-    StoreActionResult, StoreApp, WifiActionResult, WifiStatus, WindowsNotification,
+    StoreActionResult, StoreApp, UpdateCheckResult, WifiActionResult, WifiStatus,
+    WindowsNotification,
 };
 
 fn default_browser_name() -> String {
@@ -29,7 +30,7 @@ fn default_glass_clarity() -> u8 {
     78
 }
 
-fn default_dock_auto_hide() -> bool {
+fn default_true() -> bool {
     true
 }
 
@@ -47,10 +48,16 @@ pub struct ShellConfig {
     pub glass_tint: String,
     #[serde(default = "default_glass_clarity")]
     pub glass_clarity: u8,
-    #[serde(default = "default_dock_auto_hide")]
+    #[serde(default = "default_true")]
     pub dock_auto_hide: bool,
     #[serde(default)]
     pub low_battery_mode: bool,
+    #[serde(default = "default_true")]
+    pub fullscreen_auto_hide: bool,
+    #[serde(default = "default_true")]
+    pub multi_monitor_menubar: bool,
+    #[serde(default = "default_true")]
+    pub dock_follow_cursor_monitor: bool,
 }
 
 impl Default for ShellConfig {
@@ -67,6 +74,9 @@ impl Default for ShellConfig {
             glass_clarity: 78,
             dock_auto_hide: true,
             low_battery_mode: false,
+            fullscreen_auto_hide: true,
+            multi_monitor_menubar: true,
+            dock_follow_cursor_monitor: true,
         }
     }
 }
@@ -184,6 +194,7 @@ pub struct AppState {
     pub dock_peeking: AtomicBool,
     pub dock_menu_open: AtomicBool,
     pub uac_active: AtomicBool,
+    pub fullscreen_active: AtomicBool,
     pub splash_active: AtomicBool,
     pub dock_peek_until_ms: AtomicU64,
     pub dock_anim_seq: AtomicU64,
@@ -191,6 +202,8 @@ pub struct AppState {
     pub messages_mini_mode: AtomicBool,
     pub messages_saved_bounds: Mutex<Option<(f64, f64, f64, f64)>>,
     pub last_active_app: Mutex<Option<ActiveAppTarget>>,
+    pub last_dock_monitor_key: Mutex<(i32, i32)>,
+    pub secondary_menubar_labels: Mutex<Vec<String>>,
     pub web_notifications: Mutex<Vec<WindowsNotification>>,
     pub web_notif_seq: AtomicU64,
     pub web_msg_burst: Mutex<Vec<WindowsNotification>>,
@@ -605,22 +618,24 @@ fn set_messages_mini_mode(app: &AppHandle, state: &AppState, mini: bool) {
 }
 
 fn is_shell_chrome_label(label: &str) -> bool {
-    matches!(
-        label,
-        "menubar"
-            | "dock"
-            | "dock-pill"
-            | "message-banner"
-            | "shell-menu"
-            | "app-menu"
-            | "wifi-menu"
-            | "app-fan"
-            | "widgets"
-            | "control-center"
-            | "notification-center"
-            | "spotlight"
-            | "splash"
-    )
+    label.starts_with("menubar-mon-")
+        || matches!(
+            label,
+            "menubar"
+                | "dock"
+                | "dock-pill"
+                | "message-banner"
+                | "shell-menu"
+                | "app-menu"
+                | "menubar-dropdown"
+                | "wifi-menu"
+                | "app-fan"
+                | "widgets"
+                | "control-center"
+                | "notification-center"
+                | "spotlight"
+                | "splash"
+        )
 }
 
 fn position_splash_window(app: &AppHandle, show: bool) {
@@ -696,34 +711,197 @@ fn has_visible_mymacos_app_window(app: &AppHandle) -> bool {
     false
 }
 
+/// Resolves the monitor bounds (mon_x, mon_y, phys_w, phys_h, scale) for the Dock/Pill/AppFan.
+/// When `dock_follow_cursor_monitor` is enabled, follows whichever display the user's cursor is on.
+fn resolve_dock_monitor(app: &AppHandle) -> (i32, i32, i32, i32, f64) {
+    let follow_cursor = app
+        .state::<AppState>()
+        .config
+        .lock()
+        .map(|c| c.dock_follow_cursor_monitor)
+        .unwrap_or(true);
+
+    if let Some(ref_win) = app
+        .get_webview_window("menubar")
+        .or_else(|| app.get_webview_window("dock"))
+    {
+        if follow_cursor {
+            if let Some((cx, cy)) = win_shell::get_cursor_pos_physical() {
+                if let Ok(monitors) = ref_win.available_monitors() {
+                    for m in monitors {
+                        let pos = m.position();
+                        let sz = m.size();
+                        let w = sz.width as i32;
+                        let h = sz.height as i32;
+                        if cx >= pos.x && cx < pos.x + w && cy >= pos.y && cy < pos.y + h {
+                            return (pos.x, pos.y, w, h, m.scale_factor());
+                        }
+                    }
+                }
+            }
+        }
+        if let Some(m) = ref_win
+            .primary_monitor()
+            .ok()
+            .flatten()
+            .or_else(|| ref_win.current_monitor().ok().flatten())
+        {
+            let pos = m.position();
+            let sz = m.size();
+            return (
+                pos.x,
+                pos.y,
+                sz.width as i32,
+                sz.height as i32,
+                m.scale_factor(),
+            );
+        }
+    }
+    (0, 0, 1920, 1080, 1.0)
+}
+
+fn position_app_fan_window(app: &AppHandle) {
+    let Some(fan) = app.get_webview_window("app-fan") else {
+        return;
+    };
+    let (mon_x, mon_y, phys_w, phys_h, scale) = resolve_dock_monitor(app);
+    let logical_w = phys_w as f64 / scale;
+    let logical_h = phys_h as f64 / scale;
+    let bar_h_logical = 32.0;
+    let fan_w = 600.0_f64.min((logical_w - 24.0).max(380.0));
+    let fan_h = (logical_h - bar_h_logical - 116.0).clamp(440.0, 620.0);
+    let fan_x = (mon_x as f64 / scale) + ((logical_w - fan_w) / 2.0).max(12.0);
+    let fan_y = (mon_y as f64 / scale) + (logical_h - fan_h - 92.0).max(bar_h_logical + 8.0);
+    let _ = fan.set_size(LogicalSize::new(fan_w, fan_h));
+    let _ = fan.set_position(LogicalPosition::new(fan_x, fan_y));
+}
+
+fn sync_secondary_menubars(app: &AppHandle, state: &AppState) {
+    let enabled = state
+        .config
+        .lock()
+        .map(|c| c.multi_monitor_menubar)
+        .unwrap_or(true);
+    let is_dark = state
+        .config
+        .lock()
+        .map(|c| c.glass_theme != "light")
+        .unwrap_or(true);
+    let fullscreen = state.fullscreen_active.load(Ordering::SeqCst);
+    let uac = state.uac_active.load(Ordering::SeqCst);
+
+    let Some(primary_bar) = app.get_webview_window("menubar") else {
+        return;
+    };
+    let primary_pos = primary_bar
+        .primary_monitor()
+        .ok()
+        .flatten()
+        .map(|m| (m.position().x, m.position().y))
+        .unwrap_or((0, 0));
+
+    let monitors = primary_bar.available_monitors().unwrap_or_default();
+    let mut active_labels: Vec<String> = Vec::new();
+
+    if enabled && monitors.len() > 1 {
+        let mut sec_idx: usize = 1;
+        for m in monitors {
+            let pos = m.position();
+            if (pos.x, pos.y) == primary_pos {
+                continue;
+            }
+            let sz = m.size();
+            let scale = m.scale_factor();
+            let phys_w = sz.width as i32;
+            let bar_h_logical = 32.0;
+            let phys_bar_h = (bar_h_logical * scale).round() as i32;
+            let logical_w = phys_w as f64 / scale;
+            let label = format!("menubar-mon-{sec_idx}");
+            sec_idx += 1;
+
+            let win = if let Some(existing) = app.get_webview_window(&label) {
+                existing
+            } else {
+                match WebviewWindowBuilder::new(
+                    app,
+                    &label,
+                    WebviewUrl::App("index.html?view=menubar-secondary".into()),
+                )
+                .title(format!("mymacOS Menu Bar Display {sec_idx}"))
+                .inner_size(logical_w, bar_h_logical)
+                .position(pos.x as f64 / scale, pos.y as f64 / scale)
+                .decorations(false)
+                .transparent(true)
+                .always_on_top(true)
+                .skip_taskbar(true)
+                .resizable(false)
+                .shadow(false)
+                .visible(false)
+                .build()
+                {
+                    Ok(w) => w,
+                    Err(_) => continue,
+                }
+            };
+
+            let _ = win.set_size(LogicalSize::new(logical_w, bar_h_logical));
+            let _ = win.set_position(LogicalPosition::new(
+                pos.x as f64 / scale,
+                pos.y as f64 / scale,
+            ));
+
+            #[cfg(target_os = "windows")]
+            if let Ok(hwnd) = win.hwnd() {
+                win_shell::apply_windows_glass_backdrop(hwnd.0 as isize, is_dark, false);
+                if fullscreen || uac {
+                    win_shell::set_window_topmost(hwnd.0 as isize, false);
+                    win_shell::set_window_visible_no_activate(hwnd.0 as isize, false);
+                } else {
+                    win_shell::pin_window_physical(
+                        hwnd.0 as isize,
+                        pos.x,
+                        pos.y,
+                        phys_w,
+                        phys_bar_h,
+                        1,
+                    );
+                }
+            }
+            #[cfg(not(target_os = "windows"))]
+            {
+                let _ = (is_dark, phys_bar_h);
+                if fullscreen || uac {
+                    let _ = win.hide();
+                } else {
+                    let _ = win.show();
+                }
+            }
+
+            active_labels.push(label);
+        }
+    }
+
+    // Hide any secondary menubar windows that are no longer needed (disconnected monitor or disabled)
+    if let Ok(mut prev) = state.secondary_menubar_labels.lock() {
+        for old_label in prev.iter() {
+            if !active_labels.contains(old_label) {
+                if let Some(w) = app.get_webview_window(old_label) {
+                    let _ = w.hide();
+                }
+            }
+        }
+        *prev = active_labels;
+    }
+}
+
 fn position_dock_window(app: &AppHandle, show: bool) {
     let Some(dock) = app.get_webview_window("dock") else {
         return;
     };
-    let monitor = dock
-        .primary_monitor()
-        .ok()
-        .flatten()
-        .or_else(|| {
-            app.get_webview_window("menubar")
-                .and_then(|m| m.primary_monitor().ok().flatten())
-        })
-        .or_else(|| dock.current_monitor().ok().flatten());
-
-    let (mon_x, mon_y, phys_w, phys_h, scale) = match monitor {
-        Some(m) => {
-            let pos = m.position();
-            let size = m.size();
-            (
-                pos.x,
-                pos.y,
-                size.width as i32,
-                size.height as i32,
-                m.scale_factor(),
-            )
-        }
-        None => (0, 0, 1920, 1080, 1.0),
-    };
+    let (mon_x, mon_y, phys_w, phys_h, scale) = resolve_dock_monitor(app);
+    if let Ok(mut key) = app.state::<AppState>().last_dock_monitor_key.lock() {
+        *key = (mon_x, mon_y);
+    }
 
     let menu_open = app
         .state::<AppState>()
@@ -786,26 +964,7 @@ fn position_dock_pill_window(app: &AppHandle, show: bool) {
     let Some(pill) = app.get_webview_window("dock-pill") else {
         return;
     };
-    let monitor = pill
-        .primary_monitor()
-        .ok()
-        .flatten()
-        .or_else(|| pill.current_monitor().ok().flatten());
-
-    let (mon_x, mon_y, phys_w, phys_h, scale) = match monitor {
-        Some(m) => {
-            let pos = m.position();
-            let size = m.size();
-            (
-                pos.x,
-                pos.y,
-                size.width as i32,
-                size.height as i32,
-                m.scale_factor(),
-            )
-        }
-        None => (0, 0, 1920, 1080, 1.0),
-    };
+    let (mon_x, mon_y, phys_w, phys_h, scale) = resolve_dock_monitor(app);
 
     let pill_w = 168.0;
     let pill_h = 18.0;
@@ -916,7 +1075,10 @@ fn show_incoming_message_banner(
     state: &AppState,
     payload: IncomingMessageBannerPayload,
 ) {
-    if state.uac_active.load(Ordering::SeqCst) || state.splash_active.load(Ordering::SeqCst) {
+    if state.uac_active.load(Ordering::SeqCst)
+        || state.fullscreen_active.load(Ordering::SeqCst)
+        || state.splash_active.load(Ordering::SeqCst)
+    {
         return;
     }
     let seq = state.banner_seq.fetch_add(1, Ordering::SeqCst) + 1;
@@ -1258,14 +1420,7 @@ fn position_shell_windows(app: &AppHandle, state: &AppState) {
         ));
     }
 
-    if let Some(fan) = app.get_webview_window("app-fan") {
-        let fan_w = 600.0_f64.min((logical_w - 24.0).max(380.0));
-        let fan_h = (logical_h - bar_h_logical - 116.0).clamp(440.0, 620.0);
-        let fan_x = (mon_x as f64 / scale) + ((logical_w - fan_w) / 2.0).max(12.0);
-        let fan_y = (mon_y as f64 / scale) + (logical_h - fan_h - 92.0).max(bar_h_logical + 8.0);
-        let _ = fan.set_size(LogicalSize::new(fan_w, fan_h));
-        let _ = fan.set_position(LogicalPosition::new(fan_x, fan_y));
-    }
+    position_app_fan_window(app);
 
     if let Some(spot) = app.get_webview_window("spotlight") {
         let spot_w = 640.0;
@@ -1305,6 +1460,8 @@ fn position_shell_windows(app: &AppHandle, state: &AppState) {
             (mon_y as f64 / scale) + bar_h_logical + 6.0,
         ));
     }
+
+    sync_secondary_menubars(app, state);
 
     if state.splash_active.load(Ordering::SeqCst) {
         position_splash_window(app, true);
@@ -1541,6 +1698,9 @@ fn toggle_window_by_label(app: &AppHandle, label: &str) {
                 }
             }
         } else {
+            if label == "app-fan" {
+                position_app_fan_window(app);
+            }
             let _ = win.unminimize();
             let _ = win.show();
             let _ = win.set_focus();
@@ -1617,7 +1777,14 @@ fn get_system_telemetry(state: tauri::State<'_, AppState>) -> SystemTelemetry {
     };
     let (battery_percent, is_charging) = win_shell::get_battery_info();
     let (active_app_name, active_window_title) = win_shell::get_active_window_info();
-    let volume_percent = *state.volume_percent.lock().unwrap();
+    let volume_percent = if let Some(live_vol) = win_shell::get_master_volume_native() {
+        if let Ok(mut guard) = state.volume_percent.lock() {
+            *guard = live_vol;
+        }
+        live_vol
+    } else {
+        *state.volume_percent.lock().unwrap()
+    };
     let brightness_percent = *state.brightness_percent.lock().unwrap();
     let dark_mode = state.config.lock().unwrap().glass_theme == "dark";
 
@@ -1804,6 +1971,8 @@ fn update_shell_config(
     save_persisted_config(&config);
     *state.config.lock().unwrap() = config;
     apply_glass_backdrops(&app, is_dark);
+    sync_secondary_menubars(&app, &state);
+    position_app_fan_window(&app);
     let should_min = evaluate_should_minimize_dock(&app, &state);
     apply_dock_minimized_state(&app, &state, should_min);
 }
@@ -2224,6 +2393,124 @@ fn open_active_app_menu(
     let _ = menu_win.set_focus();
 }
 
+#[derive(Debug, Clone, Serialize)]
+struct MenuBarDropdownPayload {
+    menu: String,
+    app_name: String,
+    hwnd: isize,
+}
+
+#[tauri::command]
+fn open_menubar_dropdown(
+    app: AppHandle,
+    state: tauri::State<'_, AppState>,
+    menu: String,
+    x: Option<f64>,
+) {
+    let target = win_shell::get_foreground_app_target()
+        .map(|live| {
+            if let Ok(mut guard) = state.last_active_app.lock() {
+                *guard = Some(live.clone());
+            }
+            live
+        })
+        .or_else(|| state.last_active_app.lock().ok().and_then(|g| g.clone()));
+
+    let Some(drop_win) = app.get_webview_window("menubar-dropdown") else {
+        return;
+    };
+
+    let monitor = drop_win
+        .primary_monitor()
+        .ok()
+        .flatten()
+        .or_else(|| drop_win.current_monitor().ok().flatten());
+    let (mon_x, mon_y, logical_w) = match monitor {
+        Some(m) => {
+            let s = m.scale_factor();
+            (
+                m.position().x as f64 / s,
+                m.position().y as f64 / s,
+                m.size().width as f64 / s,
+            )
+        }
+        None => (0.0, 0.0, 1920.0),
+    };
+
+    let menu_w = 248.0;
+    let menu_h = match menu.as_str() {
+        "File" => 282.0,
+        "Edit" => 282.0,
+        "View" => 228.0,
+        "Go" => 282.0,
+        "Window" => 296.0,
+        "Help" => 196.0,
+        _ => 260.0,
+    };
+    let click_x = x.unwrap_or(180.0);
+    let pos_x = (mon_x + click_x).clamp(mon_x + 6.0, mon_x + (logical_w - menu_w - 6.0).max(6.0));
+    let pos_y = mon_y + 34.0;
+
+    let payload = MenuBarDropdownPayload {
+        menu,
+        app_name: target
+            .as_ref()
+            .map(|t| t.app_name.clone())
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| "Active App".into()),
+        hwnd: target.as_ref().map(|t| t.hwnd).unwrap_or(0),
+    };
+
+    let _ = drop_win.set_size(LogicalSize::new(menu_w, menu_h));
+    let _ = drop_win.set_position(LogicalPosition::new(pos_x, pos_y));
+    let _ = drop_win.emit("menubar-dropdown-open", &payload);
+    let _ = drop_win.show();
+    let _ = drop_win.set_focus();
+}
+
+#[tauri::command]
+fn run_app_menu_command(
+    app: AppHandle,
+    state: tauri::State<'_, AppState>,
+    command: String,
+    hwnd: Option<isize>,
+) {
+    if let Some(drop_win) = app.get_webview_window("menubar-dropdown") {
+        let _ = drop_win.hide();
+    }
+    let target_hwnd = hwnd.filter(|h| *h != 0).unwrap_or_else(|| {
+        state
+            .last_active_app
+            .lock()
+            .ok()
+            .and_then(|g| g.as_ref().map(|t| t.hwnd))
+            .unwrap_or(0)
+    });
+    win_shell::send_app_menu_command(target_hwnd, &command);
+}
+
+#[tauri::command]
+fn get_display_count(app: AppHandle) -> usize {
+    app.get_webview_window("menubar")
+        .and_then(|w| w.available_monitors().ok())
+        .map(|m| m.len().max(1))
+        .unwrap_or(1)
+}
+
+#[tauri::command]
+async fn check_for_updates() -> UpdateCheckResult {
+    tauri::async_runtime::spawn_blocking(win_shell::check_for_updates)
+        .await
+        .unwrap_or_default()
+}
+
+#[tauri::command]
+async fn download_and_run_update(url: String) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || win_shell::download_and_run_update(&url))
+        .await
+        .unwrap_or_else(|_| Err("Updater task failed.".into()))
+}
+
 #[tauri::command]
 fn open_shell_menu(app: AppHandle) {
     let Some(menu_win) = app.get_webview_window("shell-menu") else {
@@ -2451,6 +2738,7 @@ pub fn run() {
         dock_peeking: AtomicBool::new(false),
         dock_menu_open: AtomicBool::new(false),
         uac_active: AtomicBool::new(false),
+        fullscreen_active: AtomicBool::new(false),
         splash_active: AtomicBool::new(true),
         dock_peek_until_ms: AtomicU64::new(0),
         dock_anim_seq: AtomicU64::new(0),
@@ -2458,11 +2746,13 @@ pub fn run() {
         messages_mini_mode: AtomicBool::new(false),
         messages_saved_bounds: Mutex::new(None),
         last_active_app: Mutex::new(None),
+        last_dock_monitor_key: Mutex::new((0, 0)),
+        secondary_menubar_labels: Mutex::new(Vec::new()),
         web_notifications: Mutex::new(Vec::new()),
         web_notif_seq: AtomicU64::new(1),
         web_msg_burst: Mutex::new(Vec::new()),
         web_msg_last_ms: AtomicU64::new(0),
-        volume_percent: Mutex::new(68),
+        volume_percent: Mutex::new(win_shell::get_master_volume_native().unwrap_or(68)),
         brightness_percent: Mutex::new(84),
         active_msg_embed: Mutex::new(None),
         msg_embed_labels: Mutex::new(Vec::new()),
@@ -2550,16 +2840,16 @@ pub fn run() {
 
             // Background shell watcher:
             // 1. Detects Windows User Account Control (UAC) prompts (e.g., installer downloads) and
-            //    immediately restores the native Windows taskbar + yields all topmost overlays so
-            //    the UAC dialog / flashing UAC shield always appears normally, then seamlessly
-            //    resumes mymacOS once UAC closes.
-            // 2. Auto-minimizes bottom Dock whenever an app is open, shows sleek bottom pill,
-            //    tracks last active app for top Menu Bar Exit/Force Stop, and auto-minimizes again
-            //    when the cursor moves fully away from a popped-up Dock.
+            //    immediately restores the native Windows taskbar + yields all topmost overlays.
+            // 2. Detects fullscreen games & fullscreen videos and automatically hides the Menu Bar,
+            //    Dock, and banners until fullscreen exits.
+            // 3. Auto-minimizes bottom Dock whenever an app is open, moves Dock/Pill across displays
+            //    when Multi-Monitor Dock Follow is enabled, and tracks the active foreground app.
             let dock_watch_handle = handle.clone();
             std::thread::spawn(move || {
                 std::thread::sleep(std::time::Duration::from_millis(450));
                 let mut outside_ticks: u8 = 0;
+                let mut mon_sync_ticks: u8 = 0;
                 loop {
                     let st = dock_watch_handle.state::<AppState>();
 
@@ -2577,6 +2867,7 @@ pub fn run() {
                                     "message-banner",
                                     "shell-menu",
                                     "app-menu",
+                                    "menubar-dropdown",
                                     "wifi-menu",
                                     "app-fan",
                                     "control-center",
@@ -2586,6 +2877,14 @@ pub fn run() {
                                 ] {
                                     if let Some(w) = h_uac.get_webview_window(lbl) {
                                         let _ = w.hide();
+                                    }
+                                }
+                                let st_uac = h_uac.state::<AppState>();
+                                if let Ok(sec) = st_uac.secondary_menubar_labels.lock() {
+                                    for lbl in sec.iter() {
+                                        if let Some(w) = h_uac.get_webview_window(lbl) {
+                                            let _ = w.hide();
+                                        }
                                     }
                                 }
                                 #[cfg(target_os = "windows")]
@@ -2614,9 +2913,88 @@ pub fn run() {
                                 }
                             }
                             let st_inner = h_resume.state::<AppState>();
+                            sync_secondary_menubars(&h_resume, &st_inner);
                             let minimized = st_inner.dock_minimized.load(Ordering::SeqCst);
                             position_dock_window(&h_resume, !minimized);
                             position_dock_pill_window(&h_resume, minimized);
+                        });
+                    }
+
+                    // Fullscreen Game / Fullscreen Video Auto-Hide
+                    let fs_enabled = st
+                        .config
+                        .lock()
+                        .map(|c| c.fullscreen_auto_hide)
+                        .unwrap_or(true);
+                    let fs_now = fs_enabled
+                        && !st.splash_active.load(Ordering::SeqCst)
+                        && win_shell::is_fullscreen_app_active();
+                    let was_fs = st.fullscreen_active.swap(fs_now, Ordering::SeqCst);
+                    if fs_now {
+                        if !was_fs {
+                            let h_fs = dock_watch_handle.clone();
+                            let _ = dock_watch_handle.run_on_main_thread(move || {
+                                for lbl in [
+                                    "dock",
+                                    "dock-pill",
+                                    "message-banner",
+                                    "shell-menu",
+                                    "app-menu",
+                                    "menubar-dropdown",
+                                    "wifi-menu",
+                                    "app-fan",
+                                    "control-center",
+                                    "notification-center",
+                                    "spotlight",
+                                ] {
+                                    if let Some(w) = h_fs.get_webview_window(lbl) {
+                                        let _ = w.hide();
+                                    }
+                                }
+                                let st_fs = h_fs.state::<AppState>();
+                                if let Ok(sec) = st_fs.secondary_menubar_labels.lock() {
+                                    for lbl in sec.iter() {
+                                        if let Some(w) = h_fs.get_webview_window(lbl) {
+                                            let _ = w.hide();
+                                        }
+                                    }
+                                }
+                                if let Some(mb) = h_fs.get_webview_window("menubar") {
+                                    #[cfg(target_os = "windows")]
+                                    if let Ok(hwnd) = mb.hwnd() {
+                                        win_shell::set_window_topmost(hwnd.0 as isize, false);
+                                        win_shell::set_window_visible_no_activate(
+                                            hwnd.0 as isize,
+                                            false,
+                                        );
+                                    }
+                                    #[cfg(not(target_os = "windows"))]
+                                    let _ = mb.hide();
+                                }
+                            });
+                        }
+                        std::thread::sleep(std::time::Duration::from_millis(220));
+                        continue;
+                    } else if was_fs {
+                        let h_fs_exit = dock_watch_handle.clone();
+                        let _ = dock_watch_handle.run_on_main_thread(move || {
+                            if let Some(mb) = h_fs_exit.get_webview_window("menubar") {
+                                #[cfg(target_os = "windows")]
+                                if let Ok(hwnd) = mb.hwnd() {
+                                    win_shell::set_window_visible_no_activate(
+                                        hwnd.0 as isize,
+                                        true,
+                                    );
+                                    win_shell::set_window_topmost(hwnd.0 as isize, true);
+                                }
+                                #[cfg(not(target_os = "windows"))]
+                                let _ = mb.show();
+                            }
+                            let st_inner = h_fs_exit.state::<AppState>();
+                            sync_secondary_menubars(&h_fs_exit, &st_inner);
+                            let minimized = st_inner.dock_minimized.load(Ordering::SeqCst);
+                            position_dock_window(&h_fs_exit, !minimized);
+                            position_dock_pill_window(&h_fs_exit, minimized);
                         });
                     }
 
@@ -2624,6 +3002,42 @@ pub fn run() {
                         if let Ok(mut guard) = st.last_active_app.lock() {
                             *guard = Some(fg_app);
                         }
+                    }
+
+                    // Multi-Monitor Dock Follow: move Dock/Pill cleanly when cursor crosses monitors
+                    mon_sync_ticks = mon_sync_ticks.wrapping_add(1);
+                    if mon_sync_ticks % 3 == 0 {
+                        let follow = st
+                            .config
+                            .lock()
+                            .map(|c| c.dock_follow_cursor_monitor)
+                            .unwrap_or(true);
+                        if follow && !st.splash_active.load(Ordering::SeqCst) {
+                            let (mx, my, _, _, _) = resolve_dock_monitor(&dock_watch_handle);
+                            let prev_key = st
+                                .last_dock_monitor_key
+                                .lock()
+                                .map(|g| *g)
+                                .unwrap_or((0, 0));
+                            if (mx, my) != prev_key {
+                                let h_mon = dock_watch_handle.clone();
+                                let _ = dock_watch_handle.run_on_main_thread(move || {
+                                    let st_m = h_mon.state::<AppState>();
+                                    let minimized = st_m.dock_minimized.load(Ordering::SeqCst);
+                                    position_dock_window(&h_mon, !minimized);
+                                    position_dock_pill_window(&h_mon, minimized);
+                                    position_app_fan_window(&h_mon);
+                                });
+                            }
+                        }
+                    }
+                    // Periodically reconcile secondary monitor hot-plug/unplug (~every 4 seconds)
+                    if mon_sync_ticks % 25 == 0 {
+                        let h_sec = dock_watch_handle.clone();
+                        let _ = dock_watch_handle.run_on_main_thread(move || {
+                            let st_s = h_sec.state::<AppState>();
+                            sync_secondary_menubars(&h_sec, &st_s);
+                        });
                     }
 
                     if st.dock_peeking.load(Ordering::SeqCst)
@@ -2757,10 +3171,11 @@ pub fn run() {
                 }
             });
 
-            // Auto-hide Shell Menu, Active App Menu, Wi-Fi Menu, Applications Fan, Control Center, Notification Center & Spotlight when they lose focus
+            // Auto-hide Shell Menu, Active App Menu, Menu Bar Dropdown, Wi-Fi Menu, Applications Fan, Control Center, Notification Center & Spotlight when they lose focus
             for label in [
                 "shell-menu",
                 "app-menu",
+                "menubar-dropdown",
                 "wifi-menu",
                 "app-fan",
                 "control-center",
@@ -2912,6 +3327,11 @@ pub fn run() {
             force_stop_app,
             get_active_app_target,
             open_active_app_menu,
+            open_menubar_dropdown,
+            run_app_menu_command,
+            get_display_count,
+            check_for_updates,
+            download_and_run_update,
             open_shell_menu,
             open_wifi_menu,
             wifi_scan_networks,

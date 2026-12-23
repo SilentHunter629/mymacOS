@@ -67,17 +67,20 @@ export const ControlCenter: React.FC<ControlCenterProps> = ({
 
   useEffect(() => {
     let mounted = true;
-    const load = async () => {
+    const isVisible = () =>
+      typeof document === 'undefined' || document.visibilityState === 'visible';
+
+    const loadAll = async () => {
       try {
         const [t, c, m] = await Promise.all([
           getSystemTelemetry(),
           getShellConfig(),
-          getNowPlayingMedia().catch(() => EMPTY_MEDIA),
+          isVisible() ? getNowPlayingMedia().catch(() => EMPTY_MEDIA) : Promise.resolve(null),
         ]);
         if (mounted) {
           setTelemetry(t);
           setConfig(c);
-          setMedia(m);
+          if (m) setMedia(m);
           setVolume(t.volume_percent);
           setBrightness(t.brightness_percent);
         }
@@ -85,12 +88,18 @@ export const ControlCenter: React.FC<ControlCenterProps> = ({
         // Ignore transient errors
       }
     };
-    load();
-    const onFocus = () => {
-      void load();
+    void loadAll();
+
+    const onFocusOrShow = () => {
+      if (isVisible()) {
+        void loadAll();
+      }
     };
-    window.addEventListener('focus', onFocus);
+    window.addEventListener('focus', onFocusOrShow);
+    document.addEventListener('visibilitychange', onFocusOrShow);
+
     const id = setInterval(async () => {
+      if (!isVisible()) return;
       try {
         const [t, m] = await Promise.all([
           getSystemTelemetry(),
@@ -99,15 +108,17 @@ export const ControlCenter: React.FC<ControlCenterProps> = ({
         if (mounted) {
           setTelemetry(t);
           setMedia(m);
+          setVolume(t.volume_percent);
         }
       } catch {
         // Ignore
       }
-    }, 2200);
+    }, 2400);
     return () => {
       mounted = false;
-      window.removeEventListener('focus', onFocus);
       clearInterval(id);
+      window.removeEventListener('focus', onFocusOrShow);
+      document.removeEventListener('visibilitychange', onFocusOrShow);
     };
   }, []);
 

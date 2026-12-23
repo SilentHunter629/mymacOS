@@ -39,6 +39,11 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
+          tagName: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || '' }}
+          releaseName: ${{ startsWith(github.ref, 'refs/tags/v') && format('mymacOS {0}', github.ref_name) || '' }}
+          releaseBody: 'Native Liquid Glass macOS-inspired desktop shell for Windows 11. Download the `.exe` or `.msi` installer below or update in 1 click from **mymacOS System Settings → General → Software Update**.'
+          releaseDraft: false
+          prerelease: false
           args: --bundles nsis,msi
 
       - name: Upload Windows Installers Artifact

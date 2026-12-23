@@ -416,6 +416,19 @@ pub struct NowPlayingMedia {
     pub thumbnail_data_url: Option<String>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct UpdateCheckResult {
+    pub current_version: String,
+    pub latest_version: String,
+    pub update_available: bool,
+    pub release_title: String,
+    pub release_notes: String,
+    pub download_url: String,
+    pub has_direct_installer: bool,
+    pub published_at: String,
+    pub source_kind: String,
+}
+
 #[derive(Debug, Clone)]
 pub struct GpuTelemetry {
     pub name: String,
@@ -477,8 +490,8 @@ mod platform {
     use super::{
         build_device_names, clean_cpu_names, pick_primary_gpu, seed_hardware_profile,
         ActiveAppTarget, ForegroundSurface, GpuTelemetry, HardwareProfile, InstalledApp,
-        NowPlayingMedia, RunningWindow, StoreActionResult, StoreApp, WifiActionResult, WifiNetwork,
-        WifiStatus, WindowsNotification,
+        NowPlayingMedia, RunningWindow, StoreActionResult, StoreApp, UpdateCheckResult,
+        WifiActionResult, WifiNetwork, WifiStatus, WindowsNotification,
     };
     use std::collections::HashMap;
     use std::ffi::{CStr, CString, OsStr};
@@ -499,7 +512,8 @@ mod platform {
     };
     use windows_sys::Win32::Graphics::Gdi::{
         ClientToScreen, CreateCompatibleDC, CreateRoundRectRgn, DeleteDC, DeleteObject, GetDIBits,
-        SetWindowRgn, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS,
+        GetMonitorInfoW, MonitorFromWindow, SetWindowRgn, BITMAPINFO, BITMAPINFOHEADER, BI_RGB,
+        DIB_RGB_COLORS, MONITORINFO, MONITOR_DEFAULTTONEAREST,
     };
     use windows_sys::Win32::System::Diagnostics::ToolHelp::{
         CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W,
@@ -513,27 +527,31 @@ mod platform {
         PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_TERMINATE,
     };
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-        SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, VK_LWIN,
-        VK_MEDIA_NEXT_TRACK, VK_MEDIA_PLAY_PAUSE, VK_MEDIA_PREV_TRACK, VK_N, VK_TAB,
+        SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, VK_CONTROL,
+        VK_DOWN, VK_F1, VK_F11, VK_F4, VK_LEFT, VK_LWIN, VK_MEDIA_NEXT_TRACK,
+        VK_MEDIA_PLAY_PAUSE, VK_MEDIA_PREV_TRACK, VK_MENU, VK_N, VK_OEM_MINUS, VK_OEM_PLUS,
+        VK_RIGHT, VK_TAB, VK_UP,
     };
     use windows_sys::Win32::UI::Shell::{
-        ExtractIconExW, SHAppBarMessage, SHGetFileInfoW, ABE_TOP, ABM_NEW, ABM_QUERYPOS,
-        ABM_REMOVE, ABM_SETPOS, APPBARDATA, SHFILEINFOW, SHGFI_ICON, SHGFI_LARGEICON,
+        ExtractIconExW, SHAppBarMessage, SHGetFileInfoW, SHQueryUserNotificationState, ABE_TOP,
+        ABM_NEW, ABM_QUERYPOS, ABM_REMOVE, ABM_SETPOS, APPBARDATA, QUNS_PRESENTATION_MODE,
+        QUNS_RUNNING_D3D_FULL_SCREEN, SHFILEINFOW, SHGFI_ICON, SHGFI_LARGEICON,
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         DestroyIcon, EnumWindows, FindWindowW, GetClassNameW, GetClientRect, GetCursorPos,
         GetForegroundWindow, GetIconInfo, GetWindowLongW, GetWindowRect, GetWindowTextLengthW,
-        GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindowVisible, PostMessageW,
-        SetForegroundWindow, SetWindowPos, ShowWindow, GWL_EXSTYLE, HICON, HWND_BOTTOM,
-        HWND_NOTOPMOST, HWND_TOPMOST, ICONINFO, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
-        SWP_NOZORDER, SWP_SHOWWINDOW, SW_HIDE, SW_RESTORE, SW_SHOW, SW_SHOWNOACTIVATE, WM_CLOSE,
-        WS_EX_TOOLWINDOW,
+        GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindowVisible, IsZoomed,
+        PostMessageW, SetForegroundWindow, SetWindowPos, ShowWindow, GWL_EXSTYLE, HICON,
+        HWND_BOTTOM, HWND_NOTOPMOST, HWND_TOPMOST, ICONINFO, SWP_NOACTIVATE, SWP_NOMOVE,
+        SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, SW_HIDE, SW_MAXIMIZE, SW_MINIMIZE, SW_RESTORE,
+        SW_SHOW, SW_SHOWNOACTIVATE, WM_CLOSE, WS_EX_TOOLWINDOW,
     };
 
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
     static ICON_CACHE: OnceLock<Mutex<HashMap<String, Option<String>>>> = OnceLock::new();
     static START_MENU_CACHE: OnceLock<Mutex<Option<(Instant, Vec<InstalledApp>)>>> =
         OnceLock::new();
+    static SMTC_CACHE: OnceLock<Mutex<Option<(Instant, NowPlayingMedia)>>> = OnceLock::new();
 
     fn wide(s: &str) -> Vec<u16> {
         OsStr::new(s).encode_wide().chain(std::iter::once(0)).collect()
@@ -1815,7 +1833,180 @@ mod platform {
         false
     }
 
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct ComGuid {
+        data1: u32,
+        data2: u16,
+        data3: u16,
+        data4: [u8; 8],
+    }
+
+    const CLSID_MM_DEVICE_ENUMERATOR: ComGuid = ComGuid {
+        data1: 0xBCDE0395,
+        data2: 0xE52F,
+        data3: 0x467C,
+        data4: [0x8E, 0x3D, 0xC4, 0x57, 0x92, 0x91, 0x69, 0x2E],
+    };
+    const IID_IMM_DEVICE_ENUMERATOR: ComGuid = ComGuid {
+        data1: 0xA95664D2,
+        data2: 0x9614,
+        data3: 0x4F35,
+        data4: [0xA7, 0x46, 0xDE, 0x8D, 0xB6, 0x36, 0x17, 0xE6],
+    };
+    const IID_IAUDIO_ENDPOINT_VOLUME: ComGuid = ComGuid {
+        data1: 0x5CDF2C82,
+        data2: 0x841E,
+        data3: 0x4546,
+        data4: [0x97, 0x22, 0x0C, 0xF7, 0x40, 0x78, 0x22, 0x9A],
+    };
+    const GUID_NULL: ComGuid = ComGuid {
+        data1: 0,
+        data2: 0,
+        data3: 0,
+        data4: [0; 8],
+    };
+
+    /// Pure native Windows Core Audio COM access via ole32.dll (zero PowerShell overhead).
+    unsafe fn with_audio_endpoint_volume<T, F: FnOnce(*mut c_void, *const *const c_void) -> T>(
+        f: F,
+    ) -> Option<T> {
+        type CoInitExFn = unsafe extern "system" fn(*mut c_void, u32) -> i32;
+        type CoUninitFn = unsafe extern "system" fn();
+        type CoCreateFn = unsafe extern "system" fn(
+            *const ComGuid,
+            *mut c_void,
+            u32,
+            *const ComGuid,
+            *mut *mut c_void,
+        ) -> i32;
+        type ReleaseFn = unsafe extern "system" fn(*mut c_void) -> u32;
+        type GetDefaultEndpointFn =
+            unsafe extern "system" fn(*mut c_void, u32, u32, *mut *mut c_void) -> i32;
+        type ActivateFn = unsafe extern "system" fn(
+            *mut c_void,
+            *const ComGuid,
+            u32,
+            *mut c_void,
+            *mut *mut c_void,
+        ) -> i32;
+
+        let ole32 = LoadLibraryW(wide("ole32.dll").as_ptr());
+        if ole32.is_null() {
+            return None;
+        }
+        let co_init: Option<CoInitExFn> = GetProcAddress(ole32, b"CoInitializeEx\0".as_ptr())
+            .map(|p| std::mem::transmute(p));
+        let co_uninit: Option<CoUninitFn> = GetProcAddress(ole32, b"CoUninitialize\0".as_ptr())
+            .map(|p| std::mem::transmute(p));
+        let co_create: Option<CoCreateFn> = GetProcAddress(ole32, b"CoCreateInstance\0".as_ptr())
+            .map(|p| std::mem::transmute(p));
+
+        let (Some(co_init), Some(co_uninit), Some(co_create)) = (co_init, co_uninit, co_create)
+        else {
+            FreeLibrary(ole32);
+            return None;
+        };
+
+        // COINIT_MULTITHREADED = 0x0; S_OK (0) or S_FALSE (1) means we should CoUninitialize
+        let hr_init = co_init(std::ptr::null_mut(), 0);
+        let should_uninit = hr_init == 0 || hr_init == 1;
+
+        let mut enumerator: *mut c_void = std::ptr::null_mut();
+        // CLSCTX_ALL = 23
+        let hr_enum = co_create(
+            &CLSID_MM_DEVICE_ENUMERATOR,
+            std::ptr::null_mut(),
+            23,
+            &IID_IMM_DEVICE_ENUMERATOR,
+            &mut enumerator,
+        );
+        if hr_enum < 0 || enumerator.is_null() {
+            if should_uninit {
+                co_uninit();
+            }
+            FreeLibrary(ole32);
+            return None;
+        }
+
+        let mut result = None;
+        let enum_vtbl = *(enumerator as *const *const *const c_void);
+        let get_default: GetDefaultEndpointFn = std::mem::transmute(*enum_vtbl.add(4));
+        let mut device: *mut c_void = std::ptr::null_mut();
+        // eRender = 0, eMultimedia = 1
+        if get_default(enumerator, 0, 1, &mut device) >= 0 && !device.is_null() {
+            let dev_vtbl = *(device as *const *const *const c_void);
+            let activate: ActivateFn = std::mem::transmute(*dev_vtbl.add(3));
+            let mut aev: *mut c_void = std::ptr::null_mut();
+            if activate(
+                device,
+                &IID_IAUDIO_ENDPOINT_VOLUME,
+                23,
+                std::ptr::null_mut(),
+                &mut aev,
+            ) >= 0
+                && !aev.is_null()
+            {
+                let aev_vtbl = *(aev as *const *const *const c_void);
+                result = Some(f(aev, aev_vtbl));
+                let rel_aev: ReleaseFn = std::mem::transmute(*aev_vtbl.add(2));
+                rel_aev(aev);
+            }
+            let rel_dev: ReleaseFn = std::mem::transmute(*dev_vtbl.add(2));
+            rel_dev(device);
+        }
+
+        let rel_enum: ReleaseFn = std::mem::transmute(*enum_vtbl.add(2));
+        rel_enum(enumerator);
+        if should_uninit {
+            co_uninit();
+        }
+        FreeLibrary(ole32);
+        result
+    }
+
+    /// Reads the live Windows master audio volume (0–100) via native Core Audio COM (<1ms).
+    pub fn get_master_volume_native() -> Option<u8> {
+        type GetScalarFn = unsafe extern "system" fn(*mut c_void, *mut f32) -> i32;
+        unsafe {
+            with_audio_endpoint_volume(|aev, vtbl| {
+                let get_scalar: GetScalarFn = std::mem::transmute(*vtbl.add(9));
+                let mut level: f32 = 0.0;
+                if get_scalar(aev, &mut level) >= 0 {
+                    Some((level.clamp(0.0, 1.0) * 100.0).round() as u8)
+                } else {
+                    None
+                }
+            })
+            .flatten()
+        }
+    }
+
+    /// Sets the Windows master audio volume (0–100) via native Core Audio COM (<1ms, zero PowerShell).
+    pub fn set_volume_ps(percent: u8) {
+        type SetScalarFn = unsafe extern "system" fn(*mut c_void, f32, *const ComGuid) -> i32;
+        let scalar = (percent.clamp(0, 100) as f32) / 100.0;
+        unsafe {
+            let _ = with_audio_endpoint_volume(|aev, vtbl| {
+                let set_scalar: SetScalarFn = std::mem::transmute(*vtbl.add(7));
+                set_scalar(aev, scalar, &GUID_NULL)
+            });
+        }
+    }
+
+    static BRIGHTNESS_THROTTLE: OnceLock<Mutex<Option<Instant>>> = OnceLock::new();
+
+    /// Sets laptop/display brightness via WMI (throttled so fast slider drags never spawn extra processes).
     pub fn set_brightness_wmi(percent: u8) {
+        let lock = BRIGHTNESS_THROTTLE.get_or_init(|| Mutex::new(None));
+        if let Ok(mut guard) = lock.lock() {
+            if let Some(last) = *guard {
+                if last.elapsed() < Duration::from_millis(90) {
+                    return;
+                }
+            }
+            *guard = Some(Instant::now());
+        }
         let clamped = percent.clamp(5, 100);
         let script = format!(
             "(Get-WmiObject -Namespace root/WMI -Class WmiMonitorBrightnessMethods).WmiSetBrightness(1, {})",
@@ -1827,15 +2018,484 @@ mod platform {
             .spawn();
     }
 
-    pub fn set_volume_ps(percent: u8) {
-        let clamped = percent.clamp(0, 100) as f32 / 100.0;
-        let script = format!(
-            "$vol = {clamped}; Add-Type -TypeDefinition 'using System.Runtime.InteropServices; [Guid(\"5CDF2C82-841E-4546-9722-0CF74078229A\"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface IAudioEndpointVolume {{ int f(); int g(); int h(); int i(); int SetMasterVolumeLevelScalar(float fLevel, System.Guid pguidEventContext); }} [Guid(\"D666063F-1587-4E43-81F1-B948E807363F\"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface IMMDevice {{ int Activate(ref System.Guid id, int clsCtx, int activationParams, out IAudioEndpointVolume aev); }} [Guid(\"A95664D2-9614-4F35-A746-DE8DB63617E6\"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface IMMDeviceEnumerator {{ int f(); int GetDefaultAudioEndpoint(int dataFlow, int role, out IMMDevice endpoint); }} [ComImport, Guid(\"BCDE0395-E52F-467C-8E3D-C4579291692E\")] class MMDeviceEnumeratorComObject {{}} public class Audio {{ public static void SetVol(float v) {{ var e = (IMMDeviceEnumerator)(new MMDeviceEnumeratorComObject()); IMMDevice dev; e.GetDefaultAudioEndpoint(0, 1, out dev); var g = typeof(IAudioEndpointVolume).GUID; IAudioEndpointVolume aev; dev.Activate(ref g, 23, 0, out aev); aev.SetMasterVolumeLevelScalar(v, System.Guid.Empty); }} }}'; [Audio]::SetVol($vol)"
+    /// Toggles Windows 11 Dark/Light theme directly via native advapi32.dll Registry APIs (zero PowerShell).
+    fn toggle_windows_dark_mode_native() {
+        type RegOpenKeyExWFn = unsafe extern "system" fn(
+            isize,
+            *const u16,
+            u32,
+            u32,
+            *mut isize,
+        ) -> i32;
+        type RegQueryValueExWFn = unsafe extern "system" fn(
+            isize,
+            *const u16,
+            *mut u32,
+            *mut u32,
+            *mut u8,
+            *mut u32,
+        ) -> i32;
+        type RegSetValueExWFn = unsafe extern "system" fn(
+            isize,
+            *const u16,
+            u32,
+            u32,
+            *const u8,
+            u32,
+        ) -> i32;
+        type RegCloseKeyFn = unsafe extern "system" fn(isize) -> i32;
+
+        unsafe {
+            let adv = LoadLibraryW(wide("advapi32.dll").as_ptr());
+            if adv.is_null() {
+                return;
+            }
+            let open_key: Option<RegOpenKeyExWFn> =
+                GetProcAddress(adv, b"RegOpenKeyExW\0".as_ptr()).map(|p| std::mem::transmute(p));
+            let query_val: Option<RegQueryValueExWFn> =
+                GetProcAddress(adv, b"RegQueryValueExW\0".as_ptr()).map(|p| std::mem::transmute(p));
+            let set_val: Option<RegSetValueExWFn> =
+                GetProcAddress(adv, b"RegSetValueExW\0".as_ptr()).map(|p| std::mem::transmute(p));
+            let close_key: Option<RegCloseKeyFn> =
+                GetProcAddress(adv, b"RegCloseKey\0".as_ptr()).map(|p| std::mem::transmute(p));
+
+            if let (Some(open_key), Some(query_val), Some(set_val), Some(close_key)) =
+                (open_key, query_val, set_val, close_key)
+            {
+                const HKEY_CURRENT_USER: isize = -2147483647isize; // 0x80000001
+                const KEY_READ_WRITE: u32 = 0x20019 | 0x20006;
+                const REG_DWORD: u32 = 4;
+                let subkey = wide("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize");
+                let mut hkey: isize = 0;
+                if open_key(HKEY_CURRENT_USER, subkey.as_ptr(), 0, KEY_READ_WRITE, &mut hkey) == 0 {
+                    let apps_name = wide("AppsUseLightTheme");
+                    let sys_name = wide("SystemUsesLightTheme");
+                    let mut cur: u32 = 0;
+                    let mut sz: u32 = std::mem::size_of::<u32>() as u32;
+                    let mut ty: u32 = 0;
+                    let _ = query_val(
+                        hkey,
+                        apps_name.as_ptr(),
+                        std::ptr::null_mut(),
+                        &mut ty,
+                        &mut cur as *mut u32 as *mut u8,
+                        &mut sz,
+                    );
+                    let next: u32 = if cur == 1 { 0 } else { 1 };
+                    let _ = set_val(
+                        hkey,
+                        apps_name.as_ptr(),
+                        0,
+                        REG_DWORD,
+                        &next as *const u32 as *const u8,
+                        std::mem::size_of::<u32>() as u32,
+                    );
+                    let _ = set_val(
+                        hkey,
+                        sys_name.as_ptr(),
+                        0,
+                        REG_DWORD,
+                        &next as *const u32 as *const u8,
+                        std::mem::size_of::<u32>() as u32,
+                    );
+                    close_key(hkey);
+                }
+            }
+            FreeLibrary(adv);
+        }
+    }
+
+    /// Returns the physical screen coordinates of the mouse cursor (for multi-monitor Dock follow).
+    pub fn get_cursor_pos_physical() -> Option<(i32, i32)> {
+        unsafe {
+            let mut pt: POINT = std::mem::zeroed();
+            if GetCursorPos(&mut pt) != 0 {
+                Some((pt.x, pt.y))
+            } else {
+                None
+            }
+        }
+    }
+
+    /// Detects whether an exclusive DirectX/Vulkan fullscreen game or borderless fullscreen video/app is active.
+    pub fn is_fullscreen_app_active() -> bool {
+        unsafe {
+            let mut quns: i32 = 0;
+            if SHQueryUserNotificationState(&mut quns) == 0 {
+                if quns == QUNS_RUNNING_D3D_FULL_SCREEN || quns == QUNS_PRESENTATION_MODE {
+                    return true;
+                }
+            }
+
+            let fg = GetForegroundWindow();
+            if fg.is_null() || IsWindowVisible(fg) == 0 || IsIconic(fg) != 0 {
+                return false;
+            }
+            let mut pid: u32 = 0;
+            GetWindowThreadProcessId(fg, &mut pid);
+            if pid == 0 || pid == std::process::id() {
+                return false;
+            }
+            let cls = window_class_name(fg);
+            if matches!(
+                cls.as_str(),
+                "Progman"
+                    | "WorkerW"
+                    | "Shell_TrayWnd"
+                    | "Shell_SecondaryTrayWnd"
+                    | "Windows.UI.Core.CoreWindow"
+                    | "NotifyIconOverflowWindow"
+                    | "TopLevelWindowForOverflowXamlIsland"
+            ) {
+                return false;
+            }
+
+            let mut win_rect: RECT = std::mem::zeroed();
+            if GetWindowRect(fg, &mut win_rect) == 0 {
+                return false;
+            }
+            let mon = MonitorFromWindow(fg, MONITOR_DEFAULTTONEAREST);
+            if mon.is_null() {
+                return false;
+            }
+            let mut mi: MONITORINFO = std::mem::zeroed();
+            mi.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
+            if GetMonitorInfoW(mon, &mut mi) == 0 {
+                return false;
+            }
+            let m = mi.rcMonitor;
+            let mon_w = m.right - m.left;
+            let mon_h = m.bottom - m.top;
+            if mon_w < 640 || mon_h < 400 {
+                return false;
+            }
+            // Borderless fullscreen or fullscreen browser video covers the full monitor bounds
+            // (including the top 32px AppBar edge, whereas normal maximized windows stop below AppBar)
+            let covers_full_monitor = win_rect.left <= m.left + 2
+                && win_rect.top <= m.top + 2
+                && win_rect.right >= m.right - 2
+                && win_rect.bottom >= m.bottom - 2;
+            covers_full_monitor
+        }
+    }
+
+    unsafe fn send_key_chord(modifiers: &[u16], key: u16) {
+        let make = |vk: u16, flags: u32| INPUT {
+            r#type: INPUT_KEYBOARD,
+            Anonymous: INPUT_0 {
+                ki: KEYBDINPUT {
+                    wVk: vk,
+                    wScan: 0,
+                    dwFlags: flags,
+                    time: 0,
+                    dwExtraInfo: 0,
+                },
+            },
+        };
+        let mut inputs = Vec::with_capacity(modifiers.len() * 2 + 2);
+        for &m in modifiers {
+            inputs.push(make(m, 0));
+        }
+        inputs.push(make(key, 0));
+        inputs.push(make(key, KEYEVENTF_KEYUP));
+        for &m in modifiers.iter().rev() {
+            inputs.push(make(m, KEYEVENTF_KEYUP));
+        }
+        SendInput(
+            inputs.len() as u32,
+            inputs.as_ptr(),
+            std::mem::size_of::<INPUT>() as i32,
         );
-        let _ = Command::new("powershell")
-            .args(["-NoProfile", "-WindowStyle", "Hidden", "-Command", &script])
+    }
+
+    /// Executes a macOS-style File/Edit/View/Go/Window/Help command against the user's active Windows app.
+    pub fn send_app_menu_command(hwnd_val: isize, command: &str) {
+        let cmd = command.to_string();
+        std::thread::spawn(move || {
+            if hwnd_val != 0 {
+                let hwnd = hwnd_val as HWND;
+                unsafe {
+                    if IsWindowVisible(hwnd) != 0 {
+                        if cmd == "minimize" {
+                            ShowWindow(hwnd, SW_MINIMIZE);
+                            return;
+                        }
+                        if cmd == "maximize" {
+                            if IsZoomed(hwnd) != 0 {
+                                ShowWindow(hwnd, SW_RESTORE);
+                            } else {
+                                ShowWindow(hwnd, SW_MAXIMIZE);
+                            }
+                            SetForegroundWindow(hwnd);
+                            return;
+                        }
+                        if cmd == "close_window" {
+                            PostMessageW(hwnd, WM_CLOSE, 0, 0);
+                            return;
+                        }
+                        if IsIconic(hwnd) != 0 {
+                            ShowWindow(hwnd, SW_RESTORE);
+                        }
+                        SetForegroundWindow(hwnd);
+                    }
+                }
+                // Brief settle so Windows routes SendInput straight into the refocused app
+                std::thread::sleep(Duration::from_millis(55));
+            }
+
+            unsafe {
+                match cmd.as_str() {
+                    "new_window" => send_key_chord(&[VK_CONTROL], b'N' as u16),
+                    "new_tab" => send_key_chord(&[VK_CONTROL], b'T' as u16),
+                    "open_file" => send_key_chord(&[VK_CONTROL], b'O' as u16),
+                    "save" => send_key_chord(&[VK_CONTROL], b'S' as u16),
+                    "print" => send_key_chord(&[VK_CONTROL], b'P' as u16),
+                    "close_tab" => send_key_chord(&[VK_CONTROL], b'W' as u16),
+                    "close_window" => send_key_chord(&[VK_MENU], VK_F4),
+                    "undo" => send_key_chord(&[VK_CONTROL], b'Z' as u16),
+                    "redo" => send_key_chord(&[VK_CONTROL], b'Y' as u16),
+                    "cut" => send_key_chord(&[VK_CONTROL], b'X' as u16),
+                    "copy" => send_key_chord(&[VK_CONTROL], b'C' as u16),
+                    "paste" => send_key_chord(&[VK_CONTROL], b'V' as u16),
+                    "select_all" => send_key_chord(&[VK_CONTROL], b'A' as u16),
+                    "find" => send_key_chord(&[VK_CONTROL], b'F' as u16),
+                    "reload" => send_key_chord(&[VK_CONTROL], b'R' as u16),
+                    "zoom_in" => send_key_chord(&[VK_CONTROL], VK_OEM_PLUS),
+                    "zoom_out" => send_key_chord(&[VK_CONTROL], VK_OEM_MINUS),
+                    "zoom_reset" => send_key_chord(&[VK_CONTROL], b'0' as u16),
+                    "fullscreen" => send_key_chord(&[], VK_F11),
+                    "go_back" => send_key_chord(&[VK_MENU], VK_LEFT),
+                    "go_forward" => send_key_chord(&[VK_MENU], VK_RIGHT),
+                    "snap_left" => send_key_chord(&[VK_LWIN], VK_LEFT),
+                    "snap_right" => send_key_chord(&[VK_LWIN], VK_RIGHT),
+                    "snap_top" => send_key_chord(&[VK_LWIN], VK_UP),
+                    "snap_bottom" => send_key_chord(&[VK_LWIN], VK_DOWN),
+                    "mission_control" => trigger_mission_control(),
+                    "app_help" => send_key_chord(&[], VK_F1),
+                    _ => {}
+                }
+            }
+        });
+    }
+
+    fn compare_semver_newer(latest: &str, current: &str) -> bool {
+        let parse = |s: &str| -> Vec<u32> {
+            s.trim()
+                .trim_start_matches(['v', 'V'])
+                .split('.')
+                .map(|p| {
+                    p.chars()
+                        .take_while(|c| c.is_ascii_digit())
+                        .collect::<String>()
+                        .parse::<u32>()
+                        .unwrap_or(0)
+                })
+                .collect()
+        };
+        let a = parse(latest);
+        let b = parse(current);
+        let max_len = a.len().max(b.len());
+        for i in 0..max_len {
+            let av = *a.get(i).unwrap_or(&0);
+            let bv = *b.get(i).unwrap_or(&0);
+            if av != bv {
+                return av > bv;
+            }
+        }
+        false
+    }
+
+    /// Checks GitHub Releases (and latest successful Actions build) via Windows 11 built-in curl.exe.
+    pub fn check_for_updates() -> UpdateCheckResult {
+        let current_version = env!("CARGO_PKG_VERSION").to_string();
+        let fallback_url = "https://github.com/SilentHunter629/mymacOS/actions".to_string();
+
+        // 1. Check latest GitHub Release first (supports direct 1-click .exe/.msi download)
+        if let Ok(out) = Command::new("curl.exe")
+            .args([
+                "-sL",
+                "--max-time",
+                "8",
+                "-H",
+                "Accept: application/vnd.github+json",
+                "-H",
+                "User-Agent: mymacOS-Updater",
+                "https://api.github.com/repos/SilentHunter629/mymacOS/releases/latest",
+            ])
             .creation_flags(CREATE_NO_WINDOW)
-            .spawn();
+            .output()
+        {
+            if out.status.success() {
+                if let Ok(val) = serde_json::from_slice::<serde_json::Value>(&out.stdout) {
+                    if let Some(tag) = val.get("tag_name").and_then(|v| v.as_str()) {
+                        let clean_latest = tag.trim().trim_start_matches(['v', 'V']).to_string();
+                        let title = val
+                            .get("name")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or(tag)
+                            .to_string();
+                        let notes = val
+                            .get("body")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("")
+                            .chars()
+                            .take(600)
+                            .collect::<String>();
+                        let html_url = val
+                            .get("html_url")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or(&fallback_url)
+                            .to_string();
+                        let published_at = val
+                            .get("published_at")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("")
+                            .to_string();
+
+                        let mut direct_asset: Option<String> = None;
+                        if let Some(assets) = val.get("assets").and_then(|v| v.as_array()) {
+                            for asset in assets {
+                                let name = asset
+                                    .get("name")
+                                    .and_then(|v| v.as_str())
+                                    .unwrap_or("")
+                                    .to_lowercase();
+                                let dl = asset
+                                    .get("browser_download_url")
+                                    .and_then(|v| v.as_str())
+                                    .unwrap_or("");
+                                if name.ends_with(".exe") && !dl.is_empty() {
+                                    direct_asset = Some(dl.to_string());
+                                    break;
+                                }
+                                if direct_asset.is_none() && name.ends_with(".msi") && !dl.is_empty() {
+                                    direct_asset = Some(dl.to_string());
+                                }
+                            }
+                        }
+
+                        let update_available = compare_semver_newer(&clean_latest, &current_version);
+                        return UpdateCheckResult {
+                            current_version,
+                            latest_version: clean_latest,
+                            update_available,
+                            release_title: title,
+                            release_notes: notes,
+                            download_url: direct_asset.clone().unwrap_or(html_url),
+                            has_direct_installer: direct_asset.is_some(),
+                            published_at,
+                            source_kind: "release".into(),
+                        };
+                    }
+                }
+            }
+        }
+
+        // 2. Fallback: query latest successful Windows Installer CI build on main
+        if let Ok(out) = Command::new("curl.exe")
+            .args([
+                "-sL",
+                "--max-time",
+                "8",
+                "-H",
+                "Accept: application/vnd.github+json",
+                "-H",
+                "User-Agent: mymacOS-Updater",
+                "https://api.github.com/repos/SilentHunter629/mymacOS/actions/workflows/build-windows.yml/runs?branch=main&status=success&per_page=1",
+            ])
+            .creation_flags(CREATE_NO_WINDOW)
+            .output()
+        {
+            if out.status.success() {
+                if let Ok(val) = serde_json::from_slice::<serde_json::Value>(&out.stdout) {
+                    if let Some(run) = val
+                        .get("workflow_runs")
+                        .and_then(|v| v.as_array())
+                        .and_then(|arr| arr.first())
+                    {
+                        let sha = run
+                            .get("head_sha")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("")
+                            .chars()
+                            .take(7)
+                            .collect::<String>();
+                        let title = run
+                            .get("display_title")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("Latest Windows Build")
+                            .to_string();
+                        let run_url = run
+                            .get("html_url")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or(&fallback_url)
+                            .to_string();
+                        let updated_at = run
+                            .get("updated_at")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("")
+                            .to_string();
+                        return UpdateCheckResult {
+                            current_version: current_version.clone(),
+                            latest_version: if sha.is_empty() {
+                                current_version
+                            } else {
+                                format!("main-{sha}")
+                            },
+                            update_available: true,
+                            release_title: title,
+                            release_notes: "Latest verified Windows 11 installer build is ready on GitHub Actions. Tag a release (e.g. v0.2.0) for 1-click direct .exe updates.".into(),
+                            download_url: run_url,
+                            has_direct_installer: false,
+                            published_at: updated_at,
+                            source_kind: "actions".into(),
+                        };
+                    }
+                }
+            }
+        }
+
+        UpdateCheckResult {
+            current_version: current_version.clone(),
+            latest_version: current_version,
+            update_available: false,
+            release_title: "Up to Date".into(),
+            release_notes: "Could not reach GitHub right now. Check your internet connection or open GitHub Releases manually.".into(),
+            download_url: fallback_url,
+            has_direct_installer: false,
+            published_at: String::new(),
+            source_kind: "offline".into(),
+        }
+    }
+
+    /// Downloads a direct GitHub Release .exe/.msi installer into %TEMP% and launches it,
+    /// or opens the release/Actions page in the browser if no direct installer asset URL was given.
+    pub fn download_and_run_update(url: &str) -> Result<String, String> {
+        let trimmed = url.trim();
+        let allowed = trimmed.starts_with("https://github.com/SilentHunter629/mymacOS/")
+            || trimmed.starts_with("https://objects.githubusercontent.com/");
+        if !allowed {
+            return Err("Update URL is not from SilentHunter629/mymacOS.".into());
+        }
+        let lower = trimmed.to_lowercase();
+        if lower.ends_with(".exe") || lower.ends_with(".msi") {
+            let ext = if lower.ends_with(".msi") { "msi" } else { "exe" };
+            let dest = std::env::temp_dir().join(format!("mymacOS-Update-Installer.{ext}"));
+            let dest_str = dest.to_string_lossy().to_string();
+            let out = Command::new("curl.exe")
+                .args(["-fL", "--max-time", "120", "-o", &dest_str, trimmed])
+                .creation_flags(CREATE_NO_WINDOW)
+                .output()
+                .map_err(|e| format!("Failed to start download: {e}"))?;
+            if !out.status.success() {
+                return Err("Failed to download installer from GitHub Release.".into());
+            }
+            launch_target(&dest_str);
+            Ok("Installer downloaded and launched.".into())
+        } else {
+            launch_target(trimmed);
+            Ok("Opened latest build page in your browser.".into())
+        }
     }
 
     pub fn execute_system_action(action: &str) {
@@ -1858,6 +2518,27 @@ mod platform {
             }
             "task_manager" => launch_target("taskmgr.exe"),
             "explorer" => launch_target("explorer.exe"),
+            "explorer_desktop" => {
+                if let Ok(profile) = std::env::var("USERPROFILE") {
+                    launch_target(&format!("{profile}\\Desktop"));
+                } else {
+                    launch_target("explorer.exe");
+                }
+            }
+            "explorer_downloads" => {
+                if let Ok(profile) = std::env::var("USERPROFILE") {
+                    launch_target(&format!("{profile}\\Downloads"));
+                } else {
+                    launch_target("explorer.exe");
+                }
+            }
+            "explorer_documents" => {
+                if let Ok(profile) = std::env::var("USERPROFILE") {
+                    launch_target(&format!("{profile}\\Documents"));
+                } else {
+                    launch_target("explorer.exe");
+                }
+            }
             "recycle_bin" => launch_target("shell:RecycleBinFolder"),
             "phone_link" => launch_target("ms-phone:"),
             "wifi_settings" => launch_target("ms-settings:network-wifi"),
@@ -1873,38 +2554,10 @@ mod platform {
             "nvidia_panel" => launch_target("shell:AppsFolder\\NVIDIACorp.NVIDIAControlPanel_56jybvy8sckqj!NVIDIACorp.NVIDIAControlPanel"),
             "windows_notifications" => {
                 unsafe {
-                    let make_key = |vk: u16, flags: u32| INPUT {
-                        r#type: INPUT_KEYBOARD,
-                        Anonymous: INPUT_0 {
-                            ki: KEYBDINPUT {
-                                wVk: vk,
-                                wScan: 0,
-                                dwFlags: flags,
-                                time: 0,
-                                dwExtraInfo: 0,
-                            },
-                        },
-                    };
-                    let inputs = [
-                        make_key(VK_LWIN, 0),
-                        make_key(VK_N, 0),
-                        make_key(VK_N, KEYEVENTF_KEYUP),
-                        make_key(VK_LWIN, KEYEVENTF_KEYUP),
-                    ];
-                    SendInput(
-                        inputs.len() as u32,
-                        inputs.as_ptr(),
-                        std::mem::size_of::<INPUT>() as i32,
-                    );
+                    send_key_chord(&[VK_LWIN], VK_N);
                 }
             }
-            "toggle_windows_dark_mode" => {
-                let script = "$p='HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize'; $v=(Get-ItemProperty -Path $p -Name AppsUseLightTheme).AppsUseLightTheme; $n=if($v -eq 1){0}else{1}; Set-ItemProperty -Path $p -Name AppsUseLightTheme -Value $n; Set-ItemProperty -Path $p -Name SystemUsesLightTheme -Value $n";
-                let _ = Command::new("powershell")
-                    .args(["-NoProfile", "-WindowStyle", "Hidden", "-Command", script])
-                    .creation_flags(CREATE_NO_WINDOW)
-                    .spawn();
-            }
+            "toggle_windows_dark_mode" => toggle_windows_dark_mode_native(),
             _ => {}
         }
     }
@@ -2520,6 +3173,14 @@ Get-AppxPackage -ErrorAction SilentlyContinue | ForEach-Object {
     /// Queries Windows 11 GlobalSystemMediaTransportControls (SMTC) for the live Now Playing track,
     /// source app (Spotify, Apple Music, Edge, Chrome, etc.), playback state, and album artwork.
     pub fn get_now_playing_media() -> NowPlayingMedia {
+        let cache = SMTC_CACHE.get_or_init(|| Mutex::new(None));
+        if let Ok(guard) = cache.lock() {
+            if let Some((ts, cached)) = guard.as_ref() {
+                if ts.elapsed() < Duration::from_millis(1600) {
+                    return cached.clone();
+                }
+            }
+        }
         let script = r#"
 $ErrorActionPreference = 'SilentlyContinue'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
@@ -2675,7 +3336,7 @@ $obj | ConvertTo-Json -Compress
             return NowPlayingMedia::default();
         }
         let (source_app, source_accent) = friendly_media_source(&source_id);
-        NowPlayingMedia {
+        let media = NowPlayingMedia {
             has_session: true,
             title: if title.is_empty() {
                 source_app.clone()
@@ -2689,11 +3350,20 @@ $obj | ConvertTo-Json -Compress
             source_accent,
             is_playing,
             thumbnail_data_url,
+        };
+        if let Ok(mut guard) = cache.lock() {
+            *guard = Some((Instant::now(), media.clone()));
         }
+        media
     }
 
     /// Sends native Windows media transport keys (previous, play_pause, next) with <1ms latency.
     pub fn send_media_control(action: &str) {
+        if let Some(cache) = SMTC_CACHE.get() {
+            if let Ok(mut guard) = cache.lock() {
+                *guard = None;
+            }
+        }
         let vk = match action {
             "previous" | "prev" | "back" => VK_MEDIA_PREV_TRACK,
             "next" | "skip" => VK_MEDIA_NEXT_TRACK,
@@ -4056,7 +4726,7 @@ mod platform {
     use super::{
         seed_hardware_profile, ActiveAppTarget, ForegroundSurface, GpuTelemetry, HardwareProfile,
         InstalledApp, NowPlayingMedia, RunningWindow, StoreActionResult, StoreApp,
-        WifiActionResult, WifiNetwork, WifiStatus, WindowsNotification,
+        UpdateCheckResult, WifiActionResult, WifiNetwork, WifiStatus, WindowsNotification,
     };
 
     pub fn set_taskbar_hidden(hidden: bool) -> bool {
@@ -4074,6 +4744,12 @@ mod platform {
     pub fn set_window_visible_no_activate(_hwnd_val: isize, _visible: bool) {}
     pub fn set_window_topmost(_hwnd_val: isize, _topmost: bool) {}
     pub fn is_uac_prompt_active() -> bool {
+        false
+    }
+    pub fn get_cursor_pos_physical() -> Option<(i32, i32)> {
+        None
+    }
+    pub fn is_fullscreen_app_active() -> bool {
         false
     }
     pub fn is_cursor_near_window(
@@ -4136,8 +4812,28 @@ mod platform {
     pub fn launch_external_browser_if_installed(_browser: &str, _url: Option<&str>) -> bool {
         false
     }
+    pub fn get_master_volume_native() -> Option<u8> {
+        None
+    }
     pub fn set_brightness_wmi(_percent: u8) {}
     pub fn set_volume_ps(_percent: u8) {}
+    pub fn send_app_menu_command(_hwnd_val: isize, _command: &str) {}
+    pub fn check_for_updates() -> UpdateCheckResult {
+        UpdateCheckResult {
+            current_version: env!("CARGO_PKG_VERSION").into(),
+            latest_version: env!("CARGO_PKG_VERSION").into(),
+            update_available: false,
+            release_title: "Up to Date".into(),
+            release_notes: "Preview mode.".into(),
+            download_url: "https://github.com/SilentHunter629/mymacOS/releases".into(),
+            has_direct_installer: false,
+            published_at: String::new(),
+            source_kind: "preview".into(),
+        }
+    }
+    pub fn download_and_run_update(_url: &str) -> Result<String, String> {
+        Ok("Opened release page (preview).".into())
+    }
     pub fn execute_system_action(_action: &str) {}
     pub fn scan_start_menu_apps() -> Vec<InstalledApp> {
         vec![InstalledApp {

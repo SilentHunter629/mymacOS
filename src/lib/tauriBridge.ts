@@ -67,6 +67,18 @@ export interface NowPlayingMedia {
   thumbnail_data_url?: string | null;
 }
 
+export interface UpdateCheckResult {
+  current_version: string;
+  latest_version: string;
+  update_available: boolean;
+  release_title: string;
+  release_notes: string;
+  download_url: string;
+  has_direct_installer: boolean;
+  published_at: string;
+  source_kind: string;
+}
+
 export type DefaultBrowser = 'edge' | 'chrome' | 'firefox';
 
 export interface ShellConfig {
@@ -81,6 +93,9 @@ export interface ShellConfig {
   glass_clarity: number;
   dock_auto_hide?: boolean;
   low_battery_mode?: boolean;
+  fullscreen_auto_hide?: boolean;
+  multi_monitor_menubar?: boolean;
+  dock_follow_cursor_monitor?: boolean;
 }
 
 export function isTauriRuntime(): boolean {
@@ -239,6 +254,43 @@ export async function getActiveAppTarget(): Promise<ActiveAppTarget | null> {
 export async function openActiveAppMenu(x?: number): Promise<void> {
   if (!isTauriRuntime()) return;
   return invoke('open_active_app_menu', { x: x ?? null });
+}
+
+export async function openMenuBarDropdown(menu: string, x?: number): Promise<void> {
+  if (!isTauriRuntime()) return;
+  return invoke('open_menubar_dropdown', { menu, x: x ?? null });
+}
+
+export async function runAppMenuCommand(command: string, hwnd?: number): Promise<void> {
+  if (!isTauriRuntime()) return;
+  return invoke('run_app_menu_command', { command, hwnd: hwnd ?? null });
+}
+
+export async function getDisplayCount(): Promise<number> {
+  if (!isTauriRuntime()) return 1;
+  return invoke<number>('get_display_count');
+}
+
+export async function checkForUpdates(): Promise<UpdateCheckResult> {
+  if (!isTauriRuntime()) {
+    return {
+      current_version: '0.1.0',
+      latest_version: '0.1.0',
+      update_available: false,
+      release_title: 'mymacOS v0.1.0 (Latest)',
+      release_notes: 'You are running the latest preview build.',
+      download_url: 'https://github.com/SilentHunter629/mymacOS/releases',
+      has_direct_installer: false,
+      published_at: '',
+      source_kind: 'preview',
+    };
+  }
+  return invoke<UpdateCheckResult>('check_for_updates');
+}
+
+export async function downloadAndRunUpdate(url: string): Promise<string> {
+  if (!isTauriRuntime()) return 'Opened release page (preview).';
+  return invoke<string>('download_and_run_update', { url });
 }
 
 export async function openShellMenu(): Promise<void> {
