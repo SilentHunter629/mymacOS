@@ -47,7 +47,7 @@ export interface InstalledApp {
   category: string;
 }
 
-export type DefaultBrowser = 'edge' | 'safari' | 'chrome' | 'firefox';
+export type DefaultBrowser = 'edge' | 'chrome' | 'firefox';
 
 export interface ShellConfig {
   taskbar_hidden: boolean;
@@ -143,9 +143,54 @@ export async function listOpenWindows(): Promise<RunningWindow[]> {
   return invoke<RunningWindow[]>('list_open_windows');
 }
 
+export interface ActiveAppTarget {
+  hwnd: number;
+  pid: number;
+  app_name: string;
+  process_name: string;
+  window_title: string;
+  is_system_shell: boolean;
+}
+
 export async function focusWindow(hwnd: number): Promise<void> {
   if (!isTauriRuntime()) return;
   return invoke('focus_window', { hwnd });
+}
+
+export async function exitAppWindow(hwnd: number, processName?: string): Promise<boolean> {
+  if (!isTauriRuntime()) return false;
+  return invoke<boolean>('exit_app_window', {
+    hwnd,
+    processName: processName ?? null,
+  });
+}
+
+export async function forceStopApp(hwnd: number, processName?: string): Promise<boolean> {
+  if (!isTauriRuntime()) return false;
+  return invoke<boolean>('force_stop_app', {
+    hwnd,
+    processName: processName ?? null,
+  });
+}
+
+export async function getActiveAppTarget(): Promise<ActiveAppTarget | null> {
+  if (!isTauriRuntime()) return null;
+  return invoke<ActiveAppTarget | null>('get_active_app_target');
+}
+
+export async function openActiveAppMenu(x?: number): Promise<void> {
+  if (!isTauriRuntime()) return;
+  return invoke('open_active_app_menu', { x: x ?? null });
+}
+
+export async function openShellMenu(): Promise<void> {
+  if (!isTauriRuntime()) return;
+  return invoke('open_shell_menu');
+}
+
+export async function setDockMenuOpen(open: boolean): Promise<void> {
+  if (!isTauriRuntime()) return;
+  return invoke('set_dock_menu_open', { open });
 }
 
 export async function launchApp(target: string): Promise<void> {
@@ -324,4 +369,9 @@ export async function runSystemAction(action: string): Promise<void> {
 export async function quitShell(): Promise<void> {
   if (!isTauriRuntime()) return;
   return invoke('quit_shell');
+}
+
+export async function forceStopShell(): Promise<void> {
+  if (!isTauriRuntime()) return;
+  return invoke('force_stop_shell');
 }

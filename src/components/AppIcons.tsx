@@ -229,10 +229,9 @@ export const FirefoxIcon: React.FC<IconProps> = ({ className = 'w-12 h-12' }) =>
 );
 
 export const BrowserBrandIcon: React.FC<{
-  browser: 'edge' | 'safari' | 'chrome' | 'firefox';
+  browser: 'edge' | 'chrome' | 'firefox';
   className?: string;
 }> = ({ browser, className = 'w-12 h-12' }) => {
-  if (browser === 'safari') return <SafariIcon className={className} />;
   if (browser === 'chrome') return <ChromeIcon className={className} />;
   if (browser === 'firefox') return <FirefoxIcon className={className} />;
   return <EdgeIcon className={className} />;

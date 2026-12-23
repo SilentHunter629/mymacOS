@@ -20,7 +20,6 @@ import {
   messagesNavigate,
   messagesReload,
   messagesWindowAction,
-  runSystemAction,
 } from '../lib/tauriBridge';
 
 interface MessageProvider {
@@ -38,10 +37,10 @@ const MESSAGE_PROVIDERS: MessageProvider[] = [
     id: 'imessage',
     label: 'iMessage',
     shortLabel: 'iMsg',
-    subtitle: 'iPhone Only · Phone Link',
-    url: 'ms-phone:',
+    subtitle: 'iPhone Only · In-Window',
+    url: 'internal://imessage-pane',
     accent: '#30d158',
-    kind: 'phone-link',
+    kind: 'web',
   },
   {
     id: 'google-messages',
@@ -88,8 +87,7 @@ export const MessagesApp: React.FC<MessagesAppProps> = ({ mode = 'full', onClose
   const isSidebarMode = mode === 'sidebar';
   const activeProvider = useMemo(
     () =>
-      MESSAGE_PROVIDERS.find((p) => p.id === activeId && p.kind === 'web') ??
-      MESSAGE_PROVIDERS[1],
+      MESSAGE_PROVIDERS.find((p) => p.id === activeId) ?? MESSAGE_PROVIDERS[1],
     [activeId]
   );
 
@@ -98,9 +96,7 @@ export const MessagesApp: React.FC<MessagesAppProps> = ({ mode = 'full', onClose
     getShellConfig()
       .then((cfg) => {
         if (cfg.default_message_channel) {
-          const exists = MESSAGE_PROVIDERS.some(
-            (p) => p.id === cfg.default_message_channel && p.kind === 'web'
-          );
+          const exists = MESSAGE_PROVIDERS.some((p) => p.id === cfg.default_message_channel);
           if (exists) setActiveId(cfg.default_message_channel);
         }
       })
@@ -141,14 +137,14 @@ export const MessagesApp: React.FC<MessagesAppProps> = ({ mode = 'full', onClose
 
   const handleSelectProvider = async (provider: MessageProvider) => {
     setNavError(null);
-    if (provider.kind === 'phone-link') {
-      await runSystemAction('phone_link');
-      return;
-    }
     setActiveId(provider.id);
     if (isTauriRuntime()) {
       try {
-        await messagesNavigate(provider.id, provider.url);
+        const targetUrl =
+          provider.id === 'imessage'
+            ? `${window.location.origin}/index.html?view=imessage-pane`
+            : provider.url;
+        await messagesNavigate(provider.id, targetUrl);
       } catch (err) {
         setNavError(err instanceof Error ? err.message : 'Navigation failed');
       }

@@ -4,9 +4,12 @@ import { MenuBar } from './components/MenuBar';
 import { Dock } from './components/Dock';
 import { DockPill } from './components/DockPill';
 import { MessageBanner } from './components/MessageBanner';
+import { ShellMenu } from './components/ShellMenu';
+import { ActiveAppMenu } from './components/ActiveAppMenu';
 import { ControlCenter } from './components/ControlCenter';
 import { Spotlight } from './components/Spotlight';
 import { MessagesApp } from './components/MessagesApp';
+import { IMessagePane } from './components/IMessagePane';
 import { SettingsApp } from './components/SettingsApp';
 import { WidgetsBoard } from './components/WidgetsBoard';
 import { NotificationCenter } from './components/NotificationCenter';
@@ -104,6 +107,22 @@ export const App: React.FC = () => {
     );
   }
 
+  if (windowLabel === 'shell-menu') {
+    return (
+      <div className={`w-full h-full ${themeClass}`}>
+        <ShellMenu />
+      </div>
+    );
+  }
+
+  if (windowLabel === 'app-menu') {
+    return (
+      <div className={`w-full h-full ${themeClass}`}>
+        <ActiveAppMenu />
+      </div>
+    );
+  }
+
   if (windowLabel === 'control-center') {
     return (
       <div className={`w-full h-full ${themeClass}`}>
@@ -132,6 +151,14 @@ export const App: React.FC = () => {
     return (
       <div className={`w-full h-full ${themeClass}`}>
         <MessagesApp mode={windowLabel === 'messages-sidebar' ? 'sidebar' : 'full'} />
+      </div>
+    );
+  }
+
+  if (windowLabel === 'imessage-pane') {
+    return (
+      <div className={`w-full h-full ${themeClass}`}>
+        <IMessagePane />
       </div>
     );
   }

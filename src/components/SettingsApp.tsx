@@ -6,8 +6,10 @@ import {
   ExternalLink,
   HardDrive,
   LayoutGrid,
+  LogOut,
   MessageSquare,
   Monitor,
+  OctagonX,
   Palette,
   Search,
   Shield,
@@ -19,10 +21,12 @@ import {
 import {
   currentWindowAction,
   DefaultBrowser,
+  forceStopShell,
   getShellConfig,
   getSystemTelemetry,
   hideCurrentWindow,
   previewMessageBanner,
+  quitShell,
   runSystemAction,
   setAppBarReserved,
   setSystemBrightness,
@@ -338,6 +342,33 @@ export const SettingsApp: React.FC<SettingsAppProps> = ({ onClose, onThemeChange
                     Check Now
                   </button>
                 </div>
+
+                <div className="rounded-2xl p-4 liquid-pill space-y-2.5 border border-rose-400/20">
+                  <div>
+                    <div className="font-semibold">Return to Windows 11 UI</div>
+                    <div className="text-[11.5px] opacity-65">
+                      Exit or immediately force stop mymacOS and restore your native Windows taskbar &amp; desktop.
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => void quitShell()}
+                      className="px-3 py-1.5 rounded-lg bg-white/14 hover:bg-white/22 font-medium flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <LogOut className="w-3.5 h-3.5" />
+                      Exit mymacOS
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void forceStopShell()}
+                      className="px-3 py-1.5 rounded-lg bg-rose-500/85 hover:bg-rose-500 text-white font-semibold flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <OctagonX className="w-3.5 h-3.5" />
+                      Force Stop mymacOS
+                    </button>
+                  </div>
+                </div>
               </>
             )}
 
@@ -544,11 +575,10 @@ export const SettingsApp: React.FC<SettingsAppProps> = ({ onClose, onThemeChange
                 {/* Default Browser */}
                 <div className="rounded-2xl p-3.5 liquid-pill space-y-2">
                   <div className="font-semibold">Default Dock Browser</div>
-                  <div className="grid grid-cols-4 gap-2">
+                  <div className="grid grid-cols-3 gap-2">
                     {(
                       [
                         ['edge', 'Edge'],
-                        ['safari', 'Safari'],
                         ['chrome', 'Chrome'],
                         ['firefox', 'Firefox'],
                       ] as [DefaultBrowser, string][]
@@ -971,7 +1001,26 @@ export const SettingsApp: React.FC<SettingsAppProps> = ({ onClose, onThemeChange
                   <div className="font-semibold">Global Shell Hotkeys</div>
                   <div className="flex justify-between"><span>Spotlight Search</span><kbd className="font-mono px-2 py-0.5 rounded bg-white/12">Alt + Space</kbd></div>
                   <div className="flex justify-between"><span>Messages Hub</span><kbd className="font-mono px-2 py-0.5 rounded bg-white/12">Alt + M</kbd></div>
-                  <div className="flex justify-between text-rose-300"><span>Restore Windows Taskbar (Failsafe)</span><kbd className="font-mono px-2 py-0.5 rounded bg-white/12">Ctrl + Alt + Shift + R</kbd></div>
+                  <div className="flex justify-between text-amber-300"><span>Restore Windows Taskbar (Failsafe)</span><kbd className="font-mono px-2 py-0.5 rounded bg-white/12">Ctrl + Alt + Shift + R</kbd></div>
+                  <div className="flex justify-between text-rose-300"><span>Force Stop mymacOS &amp; Return to Windows UI</span><kbd className="font-mono px-2 py-0.5 rounded bg-white/12">Ctrl + Alt + Shift + Q</kbd></div>
+                  <div className="pt-2 border-t border-white/10 flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => void quitShell()}
+                      className="px-3 py-1.5 rounded-lg bg-white/14 hover:bg-white/22 font-medium flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <LogOut className="w-3.5 h-3.5" />
+                      Exit mymacOS
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void forceStopShell()}
+                      className="px-3 py-1.5 rounded-lg bg-rose-500/85 hover:bg-rose-500 text-white font-semibold flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <OctagonX className="w-3.5 h-3.5" />
+                      Force Stop mymacOS
+                    </button>
+                  </div>
                 </div>
               </div>
             )}

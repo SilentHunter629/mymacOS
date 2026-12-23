@@ -12,7 +12,9 @@ use tauri::{
     WebviewUrl, WebviewWindowBuilder, WindowEvent,
 };
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
-use win_shell::{InstalledApp, RunningWindow, StoreActionResult, StoreApp, WindowsNotification};
+use win_shell::{
+    ActiveAppTarget, InstalledApp, RunningWindow, StoreActionResult, StoreApp, WindowsNotification,
+};
 
 fn default_browser_name() -> String {
     "edge".into()
@@ -77,10 +79,14 @@ fn load_persisted_config() -> ShellConfig {
     let Some(path) = config_file_path() else {
         return ShellConfig::default();
     };
-    std::fs::read_to_string(path)
+    let mut cfg = std::fs::read_to_string(path)
         .ok()
         .and_then(|raw| serde_json::from_str::<ShellConfig>(&raw).ok())
-        .unwrap_or_default()
+        .unwrap_or_default();
+    if cfg.default_browser.eq_ignore_ascii_case("safari") {
+        cfg.default_browser = "edge".into();
+    }
+    cfg
 }
 
 fn save_persisted_config(cfg: &ShellConfig) {
@@ -148,11 +154,14 @@ pub struct AppState {
     pub appbar_active: AtomicBool,
     pub dock_minimized: AtomicBool,
     pub dock_peeking: AtomicBool,
+    pub dock_menu_open: AtomicBool,
+    pub uac_active: AtomicBool,
     pub dock_peek_until_ms: AtomicU64,
     pub dock_anim_seq: AtomicU64,
     pub banner_seq: AtomicU64,
     pub messages_mini_mode: AtomicBool,
     pub messages_saved_bounds: Mutex<Option<(f64, f64, f64, f64)>>,
+    pub last_active_app: Mutex<Option<ActiveAppTarget>>,
     pub volume_percent: Mutex<u8>,
     pub brightness_percent: Mutex<u8>,
     pub active_msg_embed: Mutex<Option<String>>,
@@ -310,6 +319,8 @@ fn is_shell_chrome_label(label: &str) -> bool {
             | "dock"
             | "dock-pill"
             | "message-banner"
+            | "shell-menu"
+            | "app-menu"
             | "widgets"
             | "control-center"
             | "notification-center"
@@ -363,9 +374,13 @@ fn position_dock_window(app: &AppHandle, show: bool) {
         None => (0, 0, 1920, 1080, 1.0),
     };
 
+    let menu_open = app
+        .state::<AppState>()
+        .dock_menu_open
+        .load(Ordering::SeqCst);
     let logical_w = phys_w as f64 / scale;
     let dock_w = (logical_w - 40.0).min(1040.0);
-    let dock_h = 136.0;
+    let dock_h = if menu_open { 260.0 } else { 136.0 };
     let dock_w_px = (dock_w * scale).round() as i32;
     let dock_h_px = (dock_h * scale).round() as i32;
     let dock_x_px = mon_x + (phys_w - dock_w_px) / 2;
@@ -536,6 +551,9 @@ fn show_incoming_message_banner(
     state: &AppState,
     payload: IncomingMessageBannerPayload,
 ) {
+    if state.uac_active.load(Ordering::SeqCst) {
+        return;
+    }
     let seq = state.banner_seq.fetch_add(1, Ordering::SeqCst) + 1;
     let app_show = app.clone();
     let payload_clone = payload.clone();
@@ -652,7 +670,7 @@ fn evaluate_should_minimize_dock(app: &AppHandle, state: &AppState) -> bool {
         return false;
     }
 
-    if state.dock_peeking.load(Ordering::SeqCst) {
+    if state.dock_peeking.load(Ordering::SeqCst) || state.dock_menu_open.load(Ordering::SeqCst) {
         return false;
     }
 
@@ -676,6 +694,8 @@ fn evaluate_should_minimize_dock(app: &AppHandle, state: &AppState) -> bool {
                 match matched_label.as_deref() {
                     Some("widgets") | Some("dock") | Some("dock-pill") => false,
                     Some("menubar")
+                    | Some("shell-menu")
+                    | Some("app-menu")
                     | Some("control-center")
                     | Some("notification-center")
                     | Some("spotlight")
@@ -965,15 +985,17 @@ fn open_or_toggle_messages_window(
     )
     .map_err(|e| format!("Failed to attach Messages sidebar: {e}"))?;
 
-    let initial_url = message_provider_url(&initial_channel)
-        .parse::<tauri::Url>()
-        .map_err(|e| format!("Invalid default Messages URL: {e}"))?;
-
     // Share the warm default WebView2 environment so child creation never stalls and
-    // login sessions (Google Messages, WhatsApp, Telegram, Discord, Beeper) persist cleanly.
-    let pane_builder =
-        WebviewBuilder::new("messages-pane", WebviewUrl::External(initial_url))
-            .background_color(bg);
+    // login sessions (Google Messages, WhatsApp, Discord) persist cleanly.
+    let pane_url = if initial_channel == "imessage" {
+        WebviewUrl::App("index.html?view=imessage-pane".into())
+    } else {
+        let parsed = message_provider_url(&initial_channel)
+            .parse::<tauri::Url>()
+            .map_err(|e| format!("Invalid default Messages URL: {e}"))?;
+        WebviewUrl::External(parsed)
+    };
+    let pane_builder = WebviewBuilder::new("messages-pane", pane_url).background_color(bg);
 
     win.add_child(
         pane_builder,
@@ -1381,11 +1403,7 @@ async fn open_browser(
         .parse::<tauri::Url>()
         .map_err(|e| format!("Invalid browser URL: {e}"))?;
 
-    let win_title = if selected == "safari" {
-        "Safari — mymacOS Browser"
-    } else {
-        "mymacOS Browser"
-    };
+    let win_title = "mymacOS Browser";
 
     let mut builder = WebviewWindowBuilder::new(&app, label, WebviewUrl::External(parsed))
         .title(win_title)
@@ -1498,14 +1516,169 @@ fn preview_message_banner(app: AppHandle, state: tauri::State<'_, AppState>) {
 }
 
 #[tauri::command]
+async fn exit_app_window(
+    app: AppHandle,
+    hwnd: isize,
+    process_name: Option<String>,
+) -> bool {
+    // Handle mymacOS internal windows gracefully if targeted from top Menu Bar
+    if let Some(ref pn) = process_name {
+        if pn.to_lowercase().contains("mymacos") {
+            for label in ["messages", "settings"] {
+                if let Some(win) = app.get_window(label) {
+                    #[cfg(target_os = "windows")]
+                    if let Ok(h) = win.hwnd() {
+                        if (h.0 as isize) == hwnd {
+                            let _ = win.hide();
+                            return true;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        win_shell::exit_app_by_hwnd_or_process(hwnd, process_name.as_deref())
+    })
+    .await
+    .unwrap_or(false)
+}
+
+#[tauri::command]
+async fn force_stop_app(hwnd: isize, process_name: Option<String>) -> bool {
+    tauri::async_runtime::spawn_blocking(move || {
+        win_shell::force_stop_by_hwnd_or_process(hwnd, process_name.as_deref())
+    })
+    .await
+    .unwrap_or(false)
+}
+
+#[tauri::command]
+fn get_active_app_target(state: tauri::State<'_, AppState>) -> Option<ActiveAppTarget> {
+    if let Some(live) = win_shell::get_foreground_app_target() {
+        if let Ok(mut guard) = state.last_active_app.lock() {
+            *guard = Some(live.clone());
+        }
+        return Some(live);
+    }
+    state.last_active_app.lock().ok().and_then(|g| g.clone())
+}
+
+#[tauri::command]
+fn open_active_app_menu(
+    app: AppHandle,
+    state: tauri::State<'_, AppState>,
+    x: Option<f64>,
+) {
+    let target = win_shell::get_foreground_app_target()
+        .map(|live| {
+            if let Ok(mut guard) = state.last_active_app.lock() {
+                *guard = Some(live.clone());
+            }
+            live
+        })
+        .or_else(|| state.last_active_app.lock().ok().and_then(|g| g.clone()));
+
+    let Some(menu_win) = app.get_webview_window("app-menu") else {
+        return;
+    };
+
+    let monitor = menu_win
+        .primary_monitor()
+        .ok()
+        .flatten()
+        .or_else(|| menu_win.current_monitor().ok().flatten());
+    let (mon_x, mon_y, logical_w) = match monitor {
+        Some(m) => {
+            let s = m.scale_factor();
+            (
+                m.position().x as f64 / s,
+                m.position().y as f64 / s,
+                m.size().width as f64 / s,
+            )
+        }
+        None => (0.0, 0.0, 1920.0),
+    };
+
+    let menu_w = 236.0;
+    let menu_h = 152.0;
+    let click_x = x.unwrap_or(96.0);
+    let pos_x = (mon_x + click_x).clamp(mon_x + 6.0, mon_x + (logical_w - menu_w - 6.0).max(6.0));
+    let pos_y = mon_y + 34.0;
+
+    let _ = menu_win.set_size(LogicalSize::new(menu_w, menu_h));
+    let _ = menu_win.set_position(LogicalPosition::new(pos_x, pos_y));
+    let _ = menu_win.emit("active-app-menu-target", &target);
+    let _ = menu_win.show();
+    let _ = menu_win.set_focus();
+}
+
+#[tauri::command]
+fn open_shell_menu(app: AppHandle) {
+    let Some(menu_win) = app.get_webview_window("shell-menu") else {
+        return;
+    };
+    if menu_win.is_visible().unwrap_or(false) {
+        let _ = menu_win.hide();
+        return;
+    }
+
+    let monitor = menu_win
+        .primary_monitor()
+        .ok()
+        .flatten()
+        .or_else(|| menu_win.current_monitor().ok().flatten());
+    let (mon_x, mon_y) = match monitor {
+        Some(m) => {
+            let s = m.scale_factor();
+            (m.position().x as f64 / s, m.position().y as f64 / s)
+        }
+        None => (0.0, 0.0),
+    };
+
+    let _ = menu_win.set_size(LogicalSize::new(268.0, 348.0));
+    let _ = menu_win.set_position(LogicalPosition::new(mon_x + 8.0, mon_y + 34.0));
+    let _ = menu_win.show();
+    let _ = menu_win.set_focus();
+}
+
+#[tauri::command]
+fn set_dock_menu_open(app: AppHandle, state: tauri::State<'_, AppState>, open: bool) {
+    state.dock_menu_open.store(open, Ordering::SeqCst);
+    if open {
+        state.dock_peeking.store(true, Ordering::SeqCst);
+        state
+            .dock_peek_until_ms
+            .store(now_epoch_ms().saturating_add(1500), Ordering::SeqCst);
+        position_dock_window(&app, true);
+    } else {
+        position_dock_window(&app, !state.dock_minimized.load(Ordering::SeqCst));
+    }
+}
+
+#[tauri::command]
 fn run_system_action(action: String) {
     win_shell::execute_system_action(&action);
 }
 
+fn hide_all_shell_windows(app: &AppHandle) {
+    for (_, win) in app.windows() {
+        let _ = win.hide();
+    }
+}
+
 #[tauri::command]
 fn quit_shell(app: AppHandle, state: tauri::State<'_, AppState>) {
+    hide_all_shell_windows(&app);
     restore_windows_shell_defaults(&state);
     app.exit(0);
+}
+
+#[tauri::command]
+fn force_stop_shell(app: AppHandle, state: tauri::State<'_, AppState>) {
+    hide_all_shell_windows(&app);
+    restore_windows_shell_defaults(&state);
+    std::process::exit(0);
 }
 
 pub fn run() {
@@ -1522,11 +1695,14 @@ pub fn run() {
         appbar_active: AtomicBool::new(false),
         dock_minimized: AtomicBool::new(false),
         dock_peeking: AtomicBool::new(false),
+        dock_menu_open: AtomicBool::new(false),
+        uac_active: AtomicBool::new(false),
         dock_peek_until_ms: AtomicU64::new(0),
         dock_anim_seq: AtomicU64::new(0),
         banner_seq: AtomicU64::new(0),
         messages_mini_mode: AtomicBool::new(false),
         messages_saved_bounds: Mutex::new(None),
+        last_active_app: Mutex::new(None),
         volume_percent: Mutex::new(68),
         brightness_percent: Mutex::new(84),
         active_msg_embed: Mutex::new(None),
@@ -1565,15 +1741,84 @@ pub fn run() {
                 });
             });
 
-            // Auto-minimize bottom Dock whenever an app is open, show sleek bottom pill,
-            // and auto-minimize again whenever the cursor moves fully away from a popped-up Dock
+            // Background shell watcher:
+            // 1. Detects Windows User Account Control (UAC) prompts (e.g., installer downloads) and
+            //    immediately restores the native Windows taskbar + yields all topmost overlays so
+            //    the UAC dialog / flashing UAC shield always appears normally, then seamlessly
+            //    resumes mymacOS once UAC closes.
+            // 2. Auto-minimizes bottom Dock whenever an app is open, shows sleek bottom pill,
+            //    tracks last active app for top Menu Bar Exit/Force Stop, and auto-minimizes again
+            //    when the cursor moves fully away from a popped-up Dock.
             let dock_watch_handle = handle.clone();
             std::thread::spawn(move || {
                 std::thread::sleep(std::time::Duration::from_millis(450));
                 let mut outside_ticks: u8 = 0;
                 loop {
                     let st = dock_watch_handle.state::<AppState>();
-                    if st.dock_peeking.load(Ordering::SeqCst) {
+
+                    let uac_now = win_shell::is_uac_prompt_active();
+                    let was_uac = st.uac_active.swap(uac_now, Ordering::SeqCst);
+                    if uac_now {
+                        if !was_uac {
+                            // Immediately unhide native Windows taskbar so flashing UAC shield is visible
+                            win_shell::set_taskbar_hidden(false);
+                            let h_uac = dock_watch_handle.clone();
+                            let _ = dock_watch_handle.run_on_main_thread(move || {
+                                for lbl in [
+                                    "dock",
+                                    "dock-pill",
+                                    "message-banner",
+                                    "shell-menu",
+                                    "app-menu",
+                                    "control-center",
+                                    "notification-center",
+                                    "spotlight",
+                                ] {
+                                    if let Some(w) = h_uac.get_webview_window(lbl) {
+                                        let _ = w.hide();
+                                    }
+                                }
+                                #[cfg(target_os = "windows")]
+                                if let Some(mb) = h_uac.get_webview_window("menubar") {
+                                    if let Ok(hwnd) = mb.hwnd() {
+                                        win_shell::set_window_topmost(hwnd.0 as isize, false);
+                                    }
+                                }
+                            });
+                        }
+                        std::thread::sleep(std::time::Duration::from_millis(180));
+                        continue;
+                    } else if was_uac {
+                        // UAC prompt closed — wait briefly for desktop switch, then resume mymacOS cleanly
+                        std::thread::sleep(std::time::Duration::from_millis(240));
+                        let hide_tb = st.config.lock().map(|c| c.taskbar_hidden).unwrap_or(true);
+                        if hide_tb {
+                            win_shell::set_taskbar_hidden(true);
+                        }
+                        let h_resume = dock_watch_handle.clone();
+                        let _ = dock_watch_handle.run_on_main_thread(move || {
+                            #[cfg(target_os = "windows")]
+                            if let Some(mb) = h_resume.get_webview_window("menubar") {
+                                if let Ok(hwnd) = mb.hwnd() {
+                                    win_shell::set_window_topmost(hwnd.0 as isize, true);
+                                }
+                            }
+                            let st_inner = h_resume.state::<AppState>();
+                            let minimized = st_inner.dock_minimized.load(Ordering::SeqCst);
+                            position_dock_window(&h_resume, !minimized);
+                            position_dock_pill_window(&h_resume, minimized);
+                        });
+                    }
+
+                    if let Some(fg_app) = win_shell::get_foreground_app_target() {
+                        if let Ok(mut guard) = st.last_active_app.lock() {
+                            *guard = Some(fg_app);
+                        }
+                    }
+
+                    if st.dock_peeking.load(Ordering::SeqCst)
+                        && !st.dock_menu_open.load(Ordering::SeqCst)
+                    {
                         let grace_until = st.dock_peek_until_ms.load(Ordering::SeqCst);
                         if now_epoch_ms() > grace_until {
                             #[cfg(target_os = "windows")]
@@ -1697,8 +1942,14 @@ pub fn run() {
                 }
             });
 
-            // Auto-hide Control Center, Notification Center & Spotlight when they lose focus
-            for label in ["control-center", "notification-center", "spotlight"] {
+            // Auto-hide Shell Menu, Active App Menu, Control Center, Notification Center & Spotlight when they lose focus
+            for label in [
+                "shell-menu",
+                "app-menu",
+                "control-center",
+                "notification-center",
+                "spotlight",
+            ] {
                 if let Some(win) = app.get_webview_window(label) {
                     let win_clone = win.clone();
                     win.on_window_event(move |event| {
@@ -1709,16 +1960,29 @@ pub fn run() {
                 }
             }
 
-            // Global Hotkeys: Alt+Space (Spotlight), Alt+M (Messages), Ctrl+Alt+Shift+R (Failsafe Restore)
+            // Global Hotkeys:
+            // - Alt+Space: Spotlight
+            // - Alt+M: Messages
+            // - Ctrl+Alt+Shift+R: Restore Windows Taskbar (keep mymacOS running)
+            // - Ctrl+Alt+Shift+Q: Force Stop mymacOS & Return to Windows 11 UI immediately
             let spotlight_shortcut = Shortcut::new(Some(Modifiers::ALT), Code::Space);
             let messages_shortcut = Shortcut::new(Some(Modifiers::ALT), Code::KeyM);
             let restore_shortcut = Shortcut::new(
                 Some(Modifiers::CONTROL | Modifiers::ALT | Modifiers::SHIFT),
                 Code::KeyR,
             );
+            let force_quit_shortcut = Shortcut::new(
+                Some(Modifiers::CONTROL | Modifiers::ALT | Modifiers::SHIFT),
+                Code::KeyQ,
+            );
 
             let _ = app.global_shortcut().on_shortcuts(
-                [spotlight_shortcut, messages_shortcut, restore_shortcut],
+                [
+                    spotlight_shortcut,
+                    messages_shortcut,
+                    restore_shortcut,
+                    force_quit_shortcut,
+                ],
                 move |app_handle, shortcut, event| {
                     if event.state() != ShortcutState::Pressed {
                         return;
@@ -1730,11 +1994,16 @@ pub fn run() {
                     } else if shortcut == &restore_shortcut {
                         let st = app_handle.state::<AppState>();
                         restore_windows_shell_defaults(&st);
+                    } else if shortcut == &force_quit_shortcut {
+                        hide_all_shell_windows(app_handle);
+                        let st = app_handle.state::<AppState>();
+                        restore_windows_shell_defaults(&st);
+                        std::process::exit(0);
                     }
                 },
             );
 
-            // Native Windows System Tray Menu with Failsafe Restore
+            // Native Windows System Tray Menu with Exit & Force Stop Failsafes
             let open_messages =
                 MenuItem::with_id(app, "messages", "Open Messages (SMS / RCS)", true, None::<&str>)?;
             let open_spotlight =
@@ -1748,8 +2017,20 @@ pub fn run() {
                 true,
                 None::<&str>,
             )?;
-            let quit_item =
-                MenuItem::with_id(app, "quit", "Quit mymacOS & Restore Taskbar", true, None::<&str>)?;
+            let quit_item = MenuItem::with_id(
+                app,
+                "quit",
+                "Exit mymacOS & Return to Windows UI",
+                true,
+                None::<&str>,
+            )?;
+            let force_stop_item = MenuItem::with_id(
+                app,
+                "force_stop",
+                "Force Stop mymacOS (Instant Restore)",
+                true,
+                None::<&str>,
+            )?;
 
             let tray_menu = Menu::with_items(
                 app,
@@ -1759,6 +2040,7 @@ pub fn run() {
                     &open_settings,
                     &restore_tb,
                     &quit_item,
+                    &force_stop_item,
                 ],
             )?;
 
@@ -1774,9 +2056,16 @@ pub fn run() {
                         restore_windows_shell_defaults(&st);
                     }
                     "quit" => {
+                        hide_all_shell_windows(app_handle);
                         let st = app_handle.state::<AppState>();
                         restore_windows_shell_defaults(&st);
                         app_handle.exit(0);
+                    }
+                    "force_stop" => {
+                        hide_all_shell_windows(app_handle);
+                        let st = app_handle.state::<AppState>();
+                        restore_windows_shell_defaults(&st);
+                        std::process::exit(0);
                     }
                     _ => {}
                 });
@@ -1792,6 +2081,12 @@ pub fn run() {
             get_system_telemetry,
             list_open_windows,
             focus_window,
+            exit_app_window,
+            force_stop_app,
+            get_active_app_target,
+            open_active_app_menu,
+            open_shell_menu,
+            set_dock_menu_open,
             launch_app,
             list_installed_apps,
             set_system_volume,
@@ -1824,6 +2119,7 @@ pub fn run() {
             preview_message_banner,
             run_system_action,
             quit_shell,
+            force_stop_shell,
         ])
         .build(tauri::generate_context!())
         .expect("error while building mymacOS application");

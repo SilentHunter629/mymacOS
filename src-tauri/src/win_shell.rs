@@ -55,6 +55,16 @@ pub struct WindowsNotification {
     pub message_kind: String,
 }
 
+#[derive(Debug, Clone, Serialize)]
+pub struct ActiveAppTarget {
+    pub hwnd: isize,
+    pub pid: u32,
+    pub app_name: String,
+    pub process_name: String,
+    pub window_title: String,
+    pub is_system_shell: bool,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ForegroundSurface {
     Desktop,
@@ -67,8 +77,8 @@ pub enum ForegroundSurface {
 #[cfg(target_os = "windows")]
 mod platform {
     use super::{
-        ForegroundSurface, GpuTelemetry, InstalledApp, RunningWindow, StoreActionResult, StoreApp,
-        WindowsNotification,
+        ActiveAppTarget, ForegroundSurface, GpuTelemetry, InstalledApp, RunningWindow,
+        StoreActionResult, StoreApp, WindowsNotification,
     };
     use std::collections::HashMap;
     use std::ffi::{CStr, CString, OsStr};
@@ -78,7 +88,9 @@ mod platform {
     use std::path::Path;
     use std::process::Command;
     use std::sync::{Mutex, OnceLock};
-    use windows_sys::Win32::Foundation::{CloseHandle, FreeLibrary, BOOL, HWND, LPARAM, POINT, RECT};
+    use windows_sys::Win32::Foundation::{
+        CloseHandle, FreeLibrary, BOOL, HWND, INVALID_HANDLE_VALUE, LPARAM, POINT, RECT,
+    };
     use windows_sys::Win32::Graphics::Dwm::{
         DwmGetWindowAttribute, DwmSetWindowAttribute, DWMSBT_TRANSIENTWINDOW, DWMWA_CLOAKED,
         DWMWA_SYSTEMBACKDROP_TYPE, DWMWA_USE_IMMERSIVE_DARK_MODE,
@@ -88,11 +100,16 @@ mod platform {
         CreateCompatibleDC, DeleteDC, DeleteObject, GetDIBits, BITMAPINFO, BITMAPINFOHEADER,
         BI_RGB, DIB_RGB_COLORS,
     };
+    use windows_sys::Win32::System::Diagnostics::ToolHelp::{
+        CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W,
+        TH32CS_SNAPPROCESS,
+    };
     use windows_sys::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
     use windows_sys::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
     use windows_sys::Win32::System::Shutdown::LockWorkStation;
     use windows_sys::Win32::System::Threading::{
-        OpenProcess, QueryFullProcessImageNameW, PROCESS_QUERY_LIMITED_INFORMATION,
+        OpenProcess, QueryFullProcessImageNameW, TerminateProcess,
+        PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_TERMINATE,
     };
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
         SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, VK_LWIN, VK_N,
@@ -105,10 +122,10 @@ mod platform {
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         DestroyIcon, EnumWindows, FindWindowW, GetClassNameW, GetCursorPos, GetForegroundWindow,
         GetIconInfo, GetWindowLongW, GetWindowRect, GetWindowTextLengthW, GetWindowTextW,
-        GetWindowThreadProcessId, IsIconic, IsWindowVisible, SetForegroundWindow, SetWindowPos,
-        ShowWindow, GWL_EXSTYLE, HICON, HWND_BOTTOM, HWND_TOPMOST, ICONINFO, SWP_NOACTIVATE,
-        SWP_NOZORDER, SWP_SHOWWINDOW, SW_HIDE, SW_RESTORE, SW_SHOW, SW_SHOWNOACTIVATE,
-        WS_EX_TOOLWINDOW,
+        GetWindowThreadProcessId, IsIconic, IsWindowVisible, PostMessageW, SetForegroundWindow,
+        SetWindowPos, ShowWindow, GWL_EXSTYLE, HICON, HWND_BOTTOM, HWND_NOTOPMOST, HWND_TOPMOST,
+        ICONINFO, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, SW_HIDE,
+        SW_RESTORE, SW_SHOW, SW_SHOWNOACTIVATE, WM_CLOSE, WS_EX_TOOLWINDOW,
     };
 
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -367,6 +384,87 @@ mod platform {
         let hwnd = hwnd_val as HWND;
         unsafe {
             ShowWindow(hwnd, if visible { SW_SHOWNOACTIVATE } else { SW_HIDE });
+        }
+    }
+
+    pub fn set_window_topmost(hwnd_val: isize, topmost: bool) {
+        if hwnd_val == 0 {
+            return;
+        }
+        let hwnd = hwnd_val as HWND;
+        unsafe {
+            SetWindowPos(
+                hwnd,
+                if topmost { HWND_TOPMOST } else { HWND_NOTOPMOST },
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+            );
+        }
+    }
+
+    fn is_process_running_by_name(target_exe: &str) -> bool {
+        unsafe {
+            let snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+            if snap.is_null() || snap == INVALID_HANDLE_VALUE {
+                return false;
+            }
+            let mut entry: PROCESSENTRY32W = std::mem::zeroed();
+            entry.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
+            let mut found = false;
+            if Process32FirstW(snap, &mut entry) != 0 {
+                loop {
+                    let end = entry
+                        .szExeFile
+                        .iter()
+                        .position(|&c| c == 0)
+                        .unwrap_or(entry.szExeFile.len());
+                    let name = String::from_utf16_lossy(&entry.szExeFile[..end]);
+                    if name.eq_ignore_ascii_case(target_exe) {
+                        found = true;
+                        break;
+                    }
+                    if Process32NextW(snap, &mut entry) == 0 {
+                        break;
+                    }
+                }
+            }
+            CloseHandle(snap);
+            found
+        }
+    }
+
+    unsafe extern "system" fn find_uac_window_proc(hwnd: HWND, lparam: LPARAM) -> BOOL {
+        let cls = window_class_name(hwnd);
+        if cls == "Credential Dialog Xaml Host" || cls == "UAC_Host" {
+            let found = &mut *(lparam as *mut bool);
+            *found = true;
+            return 0;
+        }
+        let title = window_title(hwnd);
+        if title.eq_ignore_ascii_case("User Account Control") {
+            let found = &mut *(lparam as *mut bool);
+            *found = true;
+            return 0;
+        }
+        1
+    }
+
+    /// Detects active or pending Windows User Account Control (UAC) & Credential prompts
+    /// (both Secure Desktop consent.exe and minimized/flashing taskbar UAC dialogs).
+    pub fn is_uac_prompt_active() -> bool {
+        if is_process_running_by_name("consent.exe") {
+            return true;
+        }
+        unsafe {
+            let mut found = false;
+            EnumWindows(
+                Some(find_uac_window_proc),
+                &mut found as *mut bool as LPARAM,
+            );
+            found
         }
     }
 
@@ -781,8 +879,6 @@ mod platform {
                     "System Settings".to_string()
                 } else if tl.contains("app store") {
                     "App Store".to_string()
-                } else if tl.contains("safari") {
-                    "Safari".to_string()
                 } else if tl.contains("browser") {
                     "Browser".to_string()
                 } else {
@@ -793,6 +889,218 @@ mod platform {
             };
             (app_name, title)
         }
+    }
+
+    fn is_protected_system_process(process_name: &str) -> bool {
+        let lower = process_name.trim().to_lowercase();
+        matches!(
+            lower.as_str(),
+            "" | "explorer.exe"
+                | "dwm.exe"
+                | "csrss.exe"
+                | "lsass.exe"
+                | "winlogon.exe"
+                | "svchost.exe"
+                | "smss.exe"
+                | "wininit.exe"
+                | "services.exe"
+                | "system"
+                | "mymacos.exe"
+                | "applicationframehost.exe"
+        )
+    }
+
+    /// Captures the currently focused real application window (ignoring mymacOS chrome overlays & Desktop).
+    pub fn get_foreground_app_target() -> Option<ActiveAppTarget> {
+        unsafe {
+            let fg = GetForegroundWindow();
+            if fg.is_null() {
+                return None;
+            }
+            let mut pid: u32 = 0;
+            GetWindowThreadProcessId(fg, &mut pid);
+            if pid == 0 {
+                return None;
+            }
+
+            let cls = window_class_name(fg);
+            if cls == "Progman"
+                || cls == "SHELLDLL_DefView"
+                || cls == "Shell_TrayWnd"
+                || cls == "Shell_SecondaryTrayWnd"
+            {
+                return None;
+            }
+
+            let title = window_title(fg);
+            let (proc_name, _) = process_info_from_hwnd(fg);
+
+            if cls == "WorkerW" && proc_name.eq_ignore_ascii_case("explorer.exe") {
+                return None;
+            }
+
+            // Ignore mymacOS chrome windows so clicking the Menu Bar / Dock never overwrites the target app
+            if pid == std::process::id() {
+                let tl = title.to_lowercase();
+                if tl.contains("menu bar")
+                    || tl.contains("dock")
+                    || tl.contains("control center")
+                    || tl.contains("notification center")
+                    || tl.contains("spotlight")
+                    || tl.contains("desktop widgets")
+                    || tl.contains("message banner")
+                    || tl.contains("active app menu")
+                    || tl.contains("shell menu")
+                    || title.is_empty()
+                {
+                    return None;
+                }
+            }
+
+            let app_name = if proc_name.to_lowercase().contains("mymacos") {
+                let tl = title.to_lowercase();
+                if tl.contains("messages") {
+                    "Messages".to_string()
+                } else if tl.contains("settings") {
+                    "System Settings".to_string()
+                } else if tl.contains("browser") {
+                    "Browser".to_string()
+                } else {
+                    "mymacOS".to_string()
+                }
+            } else {
+                friendly_app_name(&proc_name)
+            };
+
+            Some(ActiveAppTarget {
+                hwnd: fg as isize,
+                pid,
+                app_name,
+                is_system_shell: is_protected_system_process(&proc_name),
+                process_name: proc_name,
+                window_title: title,
+            })
+        }
+    }
+
+    /// Gracefully exits an application window (WM_CLOSE) by HWND or matching running windows by process token.
+    pub fn exit_app_by_hwnd_or_process(hwnd_val: isize, process_hint: Option<&str>) -> bool {
+        if hwnd_val != 0 {
+            unsafe {
+                let hwnd = hwnd_val as HWND;
+                let mut pid: u32 = 0;
+                GetWindowThreadProcessId(hwnd, &mut pid);
+                if pid != 0 && pid != std::process::id() {
+                    PostMessageW(hwnd, WM_CLOSE, 0, 0);
+                    return true;
+                }
+            }
+        }
+        if let Some(hint) = process_hint {
+            let needle = hint.trim().to_lowercase();
+            if !needle.is_empty() && !needle.contains("mymacos") {
+                let wins = enumerate_open_windows();
+                let mut sent = false;
+                for w in wins {
+                    if w.process_name.to_lowercase().contains(&needle) {
+                        unsafe {
+                            PostMessageW(w.hwnd as HWND, WM_CLOSE, 0, 0);
+                        }
+                        sent = true;
+                    }
+                }
+                if sent {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
+    /// Force stops an external application immediately via TerminateProcess + taskkill /F /T (blocks core Windows shell processes).
+    pub fn force_stop_by_hwnd_or_process(hwnd_val: isize, process_hint: Option<&str>) -> bool {
+        let mut target_pid: u32 = 0;
+        let mut resolved_proc = process_hint.unwrap_or("").trim().to_string();
+
+        if hwnd_val != 0 {
+            unsafe {
+                let hwnd = hwnd_val as HWND;
+                GetWindowThreadProcessId(hwnd, &mut target_pid);
+                if resolved_proc.is_empty() {
+                    let (pn, _) = process_info_from_hwnd(hwnd);
+                    resolved_proc = pn;
+                }
+            }
+        }
+
+        if target_pid == std::process::id() {
+            return false;
+        }
+        if !resolved_proc.is_empty() && is_protected_system_process(&resolved_proc) {
+            return false;
+        }
+
+        let mut stopped = false;
+
+        if target_pid != 0 {
+            unsafe {
+                let handle = OpenProcess(PROCESS_TERMINATE, 0, target_pid);
+                if !handle.is_null() {
+                    if TerminateProcess(handle, 1) != 0 {
+                        stopped = true;
+                    }
+                    CloseHandle(handle);
+                }
+            }
+            // Also terminate child tree for multi-process Chromium/Electron apps
+            let _ = Command::new("taskkill")
+                .args(["/F", "/T", "/PID", &target_pid.to_string()])
+                .creation_flags(CREATE_NO_WINDOW)
+                .output();
+        }
+
+        // If a real executable name (e.g. msedge.exe, chrome.exe, Code.exe, Discord.exe) is known, ensure all remaining instances stop cleanly
+        let clean_im = resolved_proc.trim();
+        if !clean_im.is_empty()
+            && clean_im.to_lowercase().ends_with(".exe")
+            && !is_protected_system_process(clean_im)
+        {
+            if let Ok(out) = Command::new("taskkill")
+                .args(["/F", "/T", "/IM", clean_im])
+                .creation_flags(CREATE_NO_WINDOW)
+                .output()
+            {
+                if out.status.success() {
+                    stopped = true;
+                }
+            }
+        } else if !clean_im.is_empty() && !stopped {
+            // Fallback when only a token like "msedge" or "code" was passed from a pinned Dock item
+            let wins = enumerate_open_windows();
+            let needle = clean_im.to_lowercase();
+            let mut ims: Vec<String> = Vec::new();
+            for w in wins {
+                if w.process_name.to_lowercase().contains(&needle)
+                    && !is_protected_system_process(&w.process_name)
+                    && !ims.iter().any(|x| x.eq_ignore_ascii_case(&w.process_name))
+                {
+                    ims.push(w.process_name);
+                }
+            }
+            for im in ims {
+                if let Ok(out) = Command::new("taskkill")
+                    .args(["/F", "/T", "/IM", &im])
+                    .creation_flags(CREATE_NO_WINDOW)
+                    .output()
+                {
+                    if out.status.success() {
+                        stopped = true;
+                    }
+                }
+            }
+        }
+
+        stopped
     }
 
     struct EnumContext {
@@ -1762,8 +2070,8 @@ mod platform {
 #[cfg(not(target_os = "windows"))]
 mod platform {
     use super::{
-        ForegroundSurface, GpuTelemetry, InstalledApp, RunningWindow, StoreActionResult, StoreApp,
-        WindowsNotification,
+        ActiveAppTarget, ForegroundSurface, GpuTelemetry, InstalledApp, RunningWindow,
+        StoreActionResult, StoreApp, WindowsNotification,
     };
 
     pub fn set_taskbar_hidden(hidden: bool) -> bool {
@@ -1779,6 +2087,10 @@ mod platform {
     ) {
     }
     pub fn set_window_visible_no_activate(_hwnd_val: isize, _visible: bool) {}
+    pub fn set_window_topmost(_hwnd_val: isize, _topmost: bool) {}
+    pub fn is_uac_prompt_active() -> bool {
+        false
+    }
     pub fn is_cursor_near_window(
         _hwnd_val: isize,
         _pad_x: i32,
@@ -1807,6 +2119,15 @@ mod platform {
     pub fn unregister_top_appbar(_hwnd_val: isize) {}
     pub fn get_active_window_info() -> (String, String) {
         ("Files".into(), "mymacOS Desktop".into())
+    }
+    pub fn get_foreground_app_target() -> Option<ActiveAppTarget> {
+        None
+    }
+    pub fn exit_app_by_hwnd_or_process(_hwnd_val: isize, _process_hint: Option<&str>) -> bool {
+        false
+    }
+    pub fn force_stop_by_hwnd_or_process(_hwnd_val: isize, _process_hint: Option<&str>) -> bool {
+        false
     }
     pub fn enumerate_open_windows() -> Vec<RunningWindow> {
         Vec::new()

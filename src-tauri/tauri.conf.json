@@ -71,6 +71,34 @@
         "visible": false
       },
       {
+        "label": "shell-menu",
+        "title": "mymacOS Shell Menu",
+        "url": "index.html",
+        "width": 268,
+        "height": 348,
+        "decorations": false,
+        "transparent": true,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "resizable": false,
+        "shadow": false,
+        "visible": false
+      },
+      {
+        "label": "app-menu",
+        "title": "mymacOS Active App Menu",
+        "url": "index.html",
+        "width": 236,
+        "height": 152,
+        "decorations": false,
+        "transparent": true,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "resizable": false,
+        "shadow": false,
+        "visible": false
+      },
+      {
         "label": "control-center",
         "title": "mymacOS Control Center",
         "url": "index.html",

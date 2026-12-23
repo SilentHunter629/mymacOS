@@ -1,6 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import {
+  forceStopShell,
   getSystemTelemetry,
+  isTauriRuntime,
+  openActiveAppMenu,
+  openShellMenu,
   quitShell,
   runSystemAction,
   SystemTelemetry,
@@ -81,6 +85,15 @@ export const MenuBar: React.FC<MenuBarProps> = ({
     await runSystemAction(action);
   };
 
+  const handleShellMenuTrigger = (e?: React.MouseEvent) => {
+    if (e) e.preventDefault();
+    if (isTauriRuntime()) {
+      void openShellMenu();
+    } else {
+      setMenuOpen((prev) => !prev);
+    }
+  };
+
   const battPct = Math.max(8, Math.min(100, telemetry?.battery_percent ?? 92));
 
   return (
@@ -90,9 +103,10 @@ export const MenuBar: React.FC<MenuBarProps> = ({
         <div className="relative shrink-0" data-mymacos-menu>
           <button
             type="button"
-            onClick={() => setMenuOpen((prev) => !prev)}
+            onClick={() => handleShellMenuTrigger()}
+            onContextMenu={(e) => handleShellMenuTrigger(e)}
             className="px-1.5 py-0.5 rounded-[5px] hover:bg-white/15 transition-colors cursor-pointer flex items-center gap-1"
-            title="mymacOS"
+            title="mymacOS Menu (Exit / Force Stop mymacOS & Return to Windows UI)"
           >
             <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
               <path d="M12.2 2.2c.6 0 1 .4 1 1v2.2h-1.8V3.2c0-.6.3-1 .8-1z" />
@@ -104,9 +118,9 @@ export const MenuBar: React.FC<MenuBarProps> = ({
             </span>
           </button>
 
-          {menuOpen && (
+          {!isTauriRuntime() && menuOpen && (
             <div
-              className="fixed left-2.5 top-[34px] w-56 rounded-[12px] p-1 liquid-glass-elevated animate-glass-reveal z-50 text-[13px]"
+              className="fixed left-2.5 top-[34px] w-60 rounded-[12px] p-1 solid-panel-surface animate-glass-reveal z-50 text-[13px]"
               onMouseLeave={() => setMenuOpen(false)}
             >
               <button
@@ -176,20 +190,43 @@ export const MenuBar: React.FC<MenuBarProps> = ({
                   setMenuOpen(false);
                   quitShell();
                 }}
-                className="w-full text-left px-2.5 py-1 rounded-[7px] hover:bg-rose-500 hover:text-white transition-colors"
+                className="w-full text-left px-2.5 py-1 rounded-[7px] hover:bg-[#0a84ff] hover:text-white transition-colors"
               >
-                Quit mymacOS &amp; Restore Taskbar
+                Exit mymacOS (Windows UI)
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMenuOpen(false);
+                  forceStopShell();
+                }}
+                className="w-full text-left px-2.5 py-1 rounded-[7px] text-rose-400 hover:bg-rose-500 hover:text-white transition-colors font-semibold"
+              >
+                Force Stop mymacOS
               </button>
             </div>
           )}
         </div>
 
-        <span className="font-semibold tracking-tight truncate max-w-[160px]">
+        <button
+          type="button"
+          onContextMenu={(e) => {
+            e.preventDefault();
+            const rect = e.currentTarget.getBoundingClientRect();
+            void openActiveAppMenu(Math.round(rect.left));
+          }}
+          onClick={(e) => {
+            const rect = e.currentTarget.getBoundingClientRect();
+            void openActiveAppMenu(Math.round(rect.left));
+          }}
+          className="font-semibold tracking-tight truncate max-w-[170px] px-1.5 py-0.5 rounded-[5px] hover:bg-white/15 transition-colors cursor-pointer"
+          title="Right-click or click to Exit or Force Stop current app"
+        >
           {telemetry?.active_app_name &&
           telemetry.active_app_name.trim().toLowerCase() !== 'mymacos'
             ? telemetry.active_app_name
             : 'Files'}
-        </span>
+        </button>
 
         <div className="hidden md:flex items-center gap-3 opacity-85 font-normal">
           {['File', 'Edit', 'View', 'Go', 'Window', 'Help'].map((item) => (
