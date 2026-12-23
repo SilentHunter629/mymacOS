@@ -249,10 +249,15 @@ export async function messagesGoBack(): Promise<void> {
 }
 
 export async function messagesWindowAction(
-  action: 'close' | 'minimize' | 'maximize' | 'drag'
+  action: 'close' | 'minimize' | 'maximize' | 'expand' | 'toggle_mini' | 'drag'
 ): Promise<void> {
   if (!isTauriRuntime()) return;
   return invoke('messages_window_action', { action });
+}
+
+export async function getMessagesMiniMode(): Promise<boolean> {
+  if (!isTauriRuntime()) return false;
+  return invoke<boolean>('get_messages_mini_mode');
 }
 
 export async function openBrowser(

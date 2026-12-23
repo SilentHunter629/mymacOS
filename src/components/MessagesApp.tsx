@@ -1,14 +1,18 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { listen } from '@tauri-apps/api/event';
 import {
   ArrowLeft,
   ExternalLink,
+  Maximize2,
   MessageCircle,
   MessagesSquare,
+  Minimize2,
   Phone,
   RefreshCw,
   Send,
 } from 'lucide-react';
 import {
+  getMessagesMiniMode,
   getShellConfig,
   isTauriRuntime,
   launchApp,
@@ -22,6 +26,7 @@ import {
 interface MessageProvider {
   id: string;
   label: string;
+  shortLabel: string;
   subtitle: string;
   url: string;
   accent: string;
@@ -32,6 +37,7 @@ const MESSAGE_PROVIDERS: MessageProvider[] = [
   {
     id: 'imessage',
     label: 'iMessage',
+    shortLabel: 'iMsg',
     subtitle: 'iPhone Only · Phone Link',
     url: 'ms-phone:',
     accent: '#30d158',
@@ -40,6 +46,7 @@ const MESSAGE_PROVIDERS: MessageProvider[] = [
   {
     id: 'google-messages',
     label: 'Google Messages',
+    shortLabel: 'RCS',
     subtitle: 'Real SMS & RCS Sync',
     url: 'https://messages.google.com/web/conversations',
     accent: '#0a84ff',
@@ -48,6 +55,7 @@ const MESSAGE_PROVIDERS: MessageProvider[] = [
   {
     id: 'whatsapp',
     label: 'WhatsApp',
+    shortLabel: 'WA',
     subtitle: 'E2E Encrypted Chats',
     url: 'https://web.whatsapp.com',
     accent: '#25d366',
@@ -56,6 +64,7 @@ const MESSAGE_PROVIDERS: MessageProvider[] = [
   {
     id: 'discord',
     label: 'Discord',
+    shortLabel: 'DC',
     subtitle: 'Servers, Voice & DMs',
     url: 'https://discord.com/app',
     accent: '#5865f2',
@@ -70,6 +79,7 @@ interface MessagesAppProps {
 
 export const MessagesApp: React.FC<MessagesAppProps> = ({ mode = 'full', onClose }) => {
   const [activeId, setActiveId] = useState<string>('google-messages');
+  const [miniMode, setMiniMode] = useState<boolean>(false);
   const [composeOpen, setComposeOpen] = useState<boolean>(false);
   const [newNumber, setNewNumber] = useState<string>('');
   const [newBody, setNewBody] = useState<string>('');
@@ -95,6 +105,38 @@ export const MessagesApp: React.FC<MessagesAppProps> = ({ mode = 'full', onClose
         }
       })
       .catch(() => {});
+  }, []);
+
+  // Listen for live switches between Full Split Window and Compact Floating Mini Widget
+  useEffect(() => {
+    if (!isTauriRuntime()) return;
+    let active = true;
+    let unlisten: (() => void) | null = null;
+
+    getMessagesMiniMode()
+      .then((m) => {
+        if (active) setMiniMode(m);
+      })
+      .catch(() => {});
+
+    listen<boolean>('messages-mode', (event) => {
+      if (active) {
+        setMiniMode(Boolean(event.payload));
+      }
+    })
+      .then((fn) => {
+        if (active) {
+          unlisten = fn;
+        } else {
+          fn();
+        }
+      })
+      .catch(() => {});
+
+    return () => {
+      active = false;
+      if (unlisten) unlisten();
+    };
   }, []);
 
   const handleSelectProvider = async (provider: MessageProvider) => {
@@ -134,6 +176,83 @@ export const MessagesApp: React.FC<MessagesAppProps> = ({ mode = 'full', onClose
     setNewBody('');
   };
 
+  // Compact Draggable Floating Mini-Widget Header (44px top bar above live chat)
+  if (isSidebarMode && miniMode) {
+    return (
+      <div
+        onMouseDown={(e) => {
+          if ((e.target as HTMLElement).closest('button')) return;
+          void messagesWindowAction('drag');
+        }}
+        className="w-full h-full px-3 mac-sidebar-surface border-b border-white/15 flex items-center justify-between gap-2 select-none cursor-grab active:cursor-grabbing"
+        title="Drag anywhere to move floating Messages widget"
+      >
+        {/* Left: Traffic Lights (Close to background / Expand back to Full Messages) */}
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={handleClose}
+            className="w-3 h-3 rounded-full bg-[#ff5f57] border border-black/20 hover:brightness-110 cursor-pointer"
+            title="Hide to Background (Keeps Live Sync Active)"
+          />
+          <button
+            type="button"
+            onClick={() => void messagesWindowAction('expand')}
+            className="w-3 h-3 rounded-full bg-[#28c840] border border-black/20 hover:brightness-110 cursor-pointer"
+            title="Expand to Full Messages"
+          />
+        </div>
+
+        {/* Center: Quick-Switch Channel Pills (RCS / WA / DC / iMsg) */}
+        <div className="flex items-center gap-1 min-w-0">
+          {MESSAGE_PROVIDERS.map((p) => {
+            const active = activeId === p.id;
+            return (
+              <button
+                key={p.id}
+                type="button"
+                onClick={() => void handleSelectProvider(p)}
+                className={`px-2 py-1 rounded-full text-[10.5px] font-semibold flex items-center gap-1 transition-all cursor-pointer ${
+                  active
+                    ? 'text-white shadow-sm'
+                    : 'liquid-pill opacity-80 hover:opacity-100'
+                }`}
+                style={active ? { background: p.accent } : undefined}
+                title={`${p.label} (${p.subtitle})`}
+              >
+                <span
+                  className="w-1.5 h-1.5 rounded-full shrink-0"
+                  style={{ background: active ? '#ffffff' : p.accent }}
+                />
+                <span>{p.shortLabel}</span>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Right: Reload + Expand to Full Window */}
+        <div className="flex items-center gap-1 shrink-0">
+          <button
+            type="button"
+            onClick={() => void messagesReload()}
+            className="w-6 h-6 rounded-full liquid-pill flex items-center justify-center cursor-pointer"
+            title="Reload inbox"
+          >
+            <RefreshCw className="w-3 h-3" />
+          </button>
+          <button
+            type="button"
+            onClick={() => void messagesWindowAction('expand')}
+            className="w-6 h-6 rounded-full liquid-pill flex items-center justify-center cursor-pointer"
+            title="Expand to Full Messages"
+          >
+            <Maximize2 className="w-3 h-3" />
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   const sidebarContent = (
     <aside
       className={`h-full mac-sidebar-surface border-r border-white/15 flex flex-col shrink-0 ${
@@ -161,7 +280,7 @@ export const MessagesApp: React.FC<MessagesAppProps> = ({ mode = 'full', onClose
             type="button"
             onClick={() => void messagesWindowAction('minimize')}
             className="w-3 h-3 rounded-full bg-[#febc2e] border border-black/20 hover:brightness-110 cursor-pointer"
-            title="Minimize"
+            title="Minimize to Floating Mini Widget"
           />
           <button
             type="button"
@@ -170,7 +289,15 @@ export const MessagesApp: React.FC<MessagesAppProps> = ({ mode = 'full', onClose
             title="Expand / Restore"
           />
         </div>
-        <span className="text-[11.5px] font-semibold opacity-75">Messages</span>
+        <button
+          type="button"
+          onClick={() => void messagesWindowAction('minimize')}
+          className="px-2 py-0.5 rounded-full liquid-pill text-[10.5px] font-medium flex items-center gap-1 opacity-85 hover:opacity-100 cursor-pointer"
+          title="Pop out as a small movable floating widget"
+        >
+          <Minimize2 className="w-2.5 h-2.5" />
+          Mini Widget
+        </button>
       </div>
 
       {/* Live WebView Controls (Back / Reload / Open in Browser) */}

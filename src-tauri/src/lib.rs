@@ -151,6 +151,8 @@ pub struct AppState {
     pub dock_peek_until_ms: AtomicU64,
     pub dock_anim_seq: AtomicU64,
     pub banner_seq: AtomicU64,
+    pub messages_mini_mode: AtomicBool,
+    pub messages_saved_bounds: Mutex<Option<(f64, f64, f64, f64)>>,
     pub volume_percent: Mutex<u8>,
     pub brightness_percent: Mutex<u8>,
     pub active_msg_embed: Mutex<Option<String>>,
@@ -166,6 +168,7 @@ pub struct IncomingMessageBannerPayload {
 }
 
 const MESSAGES_SIDEBAR_W: f64 = 248.0;
+const MESSAGES_MINI_HEADER_H: f64 = 44.0;
 
 fn messages_bg_color(is_dark: bool) -> Color {
     if is_dark {
@@ -191,18 +194,111 @@ fn sync_messages_layout(app: &AppHandle) {
         return;
     };
     let scale = win.scale_factor().unwrap_or(1.0);
-    let logical_w = (inner.width as f64 / scale).max(MESSAGES_SIDEBAR_W + 240.0);
-    let logical_h = (inner.height as f64 / scale).max(320.0);
-    if let Some(sb) = app.get_webview("messages-sidebar") {
-        let _ = sb.set_position(LogicalPosition::new(0.0, 0.0));
-        let _ = sb.set_size(LogicalSize::new(MESSAGES_SIDEBAR_W, logical_h));
+    let mini = app
+        .state::<AppState>()
+        .messages_mini_mode
+        .load(Ordering::SeqCst);
+
+    if mini {
+        let logical_w = (inner.width as f64 / scale).max(320.0);
+        let logical_h = (inner.height as f64 / scale).max(360.0);
+        if let Some(sb) = app.get_webview("messages-sidebar") {
+            let _ = sb.set_position(LogicalPosition::new(0.0, 0.0));
+            let _ = sb.set_size(LogicalSize::new(logical_w, MESSAGES_MINI_HEADER_H));
+        }
+        if let Some(pane) = app.get_webview("messages-pane") {
+            let _ = pane.set_position(LogicalPosition::new(0.0, MESSAGES_MINI_HEADER_H));
+            let _ = pane.set_size(LogicalSize::new(
+                logical_w,
+                (logical_h - MESSAGES_MINI_HEADER_H).max(200.0),
+            ));
+        }
+    } else {
+        let logical_w = (inner.width as f64 / scale).max(MESSAGES_SIDEBAR_W + 240.0);
+        let logical_h = (inner.height as f64 / scale).max(320.0);
+        if let Some(sb) = app.get_webview("messages-sidebar") {
+            let _ = sb.set_position(LogicalPosition::new(0.0, 0.0));
+            let _ = sb.set_size(LogicalSize::new(MESSAGES_SIDEBAR_W, logical_h));
+        }
+        if let Some(pane) = app.get_webview("messages-pane") {
+            let _ = pane.set_position(LogicalPosition::new(MESSAGES_SIDEBAR_W, 0.0));
+            let _ = pane.set_size(LogicalSize::new(
+                (logical_w - MESSAGES_SIDEBAR_W).max(240.0),
+                logical_h,
+            ));
+        }
     }
-    if let Some(pane) = app.get_webview("messages-pane") {
-        let _ = pane.set_position(LogicalPosition::new(MESSAGES_SIDEBAR_W, 0.0));
-        let _ = pane.set_size(LogicalSize::new(
-            (logical_w - MESSAGES_SIDEBAR_W).max(240.0),
-            logical_h,
-        ));
+}
+
+fn set_messages_mini_mode(app: &AppHandle, state: &AppState, mini: bool) {
+    let Some(win) = app.get_window("messages") else {
+        return;
+    };
+    let scale = win.scale_factor().unwrap_or(1.0);
+    let was_mini = state.messages_mini_mode.swap(mini, Ordering::SeqCst);
+
+    if mini {
+        if !was_mini {
+            if win.is_maximized().unwrap_or(false) {
+                let _ = win.unmaximize();
+            }
+            if let (Ok(pos), Ok(size)) = (win.outer_position(), win.inner_size()) {
+                if let Ok(mut guard) = state.messages_saved_bounds.lock() {
+                    *guard = Some((
+                        pos.x as f64 / scale,
+                        pos.y as f64 / scale,
+                        (size.width as f64 / scale).max(760.0),
+                        (size.height as f64 / scale).max(500.0),
+                    ));
+                }
+            }
+        }
+
+        let mini_w = 384.0;
+        let mini_h = 528.0;
+        let _ = win.set_min_size(Some(LogicalSize::new(320.0, 380.0)));
+        let _ = win.set_always_on_top(true);
+        let _ = win.set_size(LogicalSize::new(mini_w, mini_h));
+
+        let monitor = win
+            .primary_monitor()
+            .ok()
+            .flatten()
+            .or_else(|| win.current_monitor().ok().flatten());
+        if let Some(m) = monitor {
+            let mpos = m.position();
+            let msize = m.size();
+            let mscale = m.scale_factor();
+            let log_x = mpos.x as f64 / mscale;
+            let log_y = mpos.y as f64 / mscale;
+            let log_w = msize.width as f64 / mscale;
+            let log_h = msize.height as f64 / mscale;
+            let x = (log_x + log_w - mini_w - 22.0).max(log_x + 12.0);
+            let y = (log_y + log_h - mini_h - 68.0).max(log_y + 42.0);
+            let _ = win.set_position(LogicalPosition::new(x, y));
+        }
+
+        let _ = win.show();
+        let _ = win.set_focus();
+    } else {
+        let _ = win.set_always_on_top(false);
+        let _ = win.set_min_size(Some(LogicalSize::new(760.0, 500.0)));
+
+        let saved = state.messages_saved_bounds.lock().ok().and_then(|g| *g);
+        if let Some((x, y, w, h)) = saved {
+            let _ = win.set_size(LogicalSize::new(w, h));
+            let _ = win.set_position(LogicalPosition::new(x, y));
+        } else {
+            let _ = win.set_size(LogicalSize::new(1080.0, 680.0));
+            let _ = win.center();
+        }
+        let _ = win.show();
+        let _ = win.set_focus();
+    }
+
+    sync_messages_layout(app);
+    if let Some(sb) = app.get_webview("messages-sidebar") {
+        let _ = sb.emit("messages-mode", mini);
     }
 }
 
@@ -221,8 +317,15 @@ fn is_shell_chrome_label(label: &str) -> bool {
 }
 
 fn has_visible_mymacos_app_window(app: &AppHandle) -> bool {
+    let msg_mini = app
+        .state::<AppState>()
+        .messages_mini_mode
+        .load(Ordering::SeqCst);
     for (label, win) in app.windows() {
         if is_shell_chrome_label(&label) {
+            continue;
+        }
+        if label == "messages" && msg_mini {
             continue;
         }
         let visible = win.is_visible().unwrap_or(false);
@@ -1165,7 +1268,16 @@ fn messages_go_back(app: AppHandle) {
 }
 
 #[tauri::command]
-fn messages_window_action(app: AppHandle, action: String) {
+fn get_messages_mini_mode(state: tauri::State<'_, AppState>) -> bool {
+    state.messages_mini_mode.load(Ordering::SeqCst)
+}
+
+#[tauri::command]
+fn messages_window_action(
+    app: AppHandle,
+    state: tauri::State<'_, AppState>,
+    action: String,
+) {
     let Some(win) = app.get_window("messages") else {
         return;
     };
@@ -1174,9 +1286,21 @@ fn messages_window_action(app: AppHandle, action: String) {
             let _ = win.hide();
         }
         "minimize" => {
-            let _ = win.minimize();
+            // Minimizing Messages turns it into a compact, movable always-on-top floating widget
+            set_messages_mini_mode(&app, &state, true);
+        }
+        "expand" => {
+            set_messages_mini_mode(&app, &state, false);
+        }
+        "toggle_mini" => {
+            let next = !state.messages_mini_mode.load(Ordering::SeqCst);
+            set_messages_mini_mode(&app, &state, next);
         }
         "maximize" => {
+            if state.messages_mini_mode.load(Ordering::SeqCst) {
+                set_messages_mini_mode(&app, &state, false);
+                return;
+            }
             if win.is_maximized().unwrap_or(false) {
                 let _ = win.unmaximize();
             } else {
@@ -1367,6 +1491,8 @@ pub fn run() {
         dock_peek_until_ms: AtomicU64::new(0),
         dock_anim_seq: AtomicU64::new(0),
         banner_seq: AtomicU64::new(0),
+        messages_mini_mode: AtomicBool::new(false),
+        messages_saved_bounds: Mutex::new(None),
         volume_percent: Mutex::new(68),
         brightness_percent: Mutex::new(84),
         active_msg_embed: Mutex::new(None),
@@ -1621,6 +1747,7 @@ pub fn run() {
             messages_reload,
             messages_go_back,
             messages_window_action,
+            get_messages_mini_mode,
             open_message_channel,
             open_browser,
             store_search_apps,
