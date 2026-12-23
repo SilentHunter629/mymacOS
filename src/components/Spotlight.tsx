@@ -242,27 +242,41 @@ export const Spotlight: React.FC<SpotlightProps> = ({
     }
   };
 
-  const renderIcon = (kind: SpotlightResult['kind']) => {
+  const renderIcon = (kind: SpotlightResult['kind'], selected: boolean) => {
+    if (selected) {
+      switch (kind) {
+        case 'math':
+          return <Calculator className="w-4 h-4 text-white" />;
+        case 'message':
+          return <MessageCircle className="w-4 h-4 text-white" />;
+        case 'command':
+          return <Zap className="w-4 h-4 text-white" />;
+        case 'web':
+          return <Globe className="w-4 h-4 text-white" />;
+        default:
+          return <AppWindow className="w-4 h-4 text-white" />;
+      }
+    }
     switch (kind) {
       case 'math':
-        return <Calculator className="w-4 h-4 text-amber-300" />;
+        return <Calculator className="w-4 h-4 text-amber-400" />;
       case 'message':
-        return <MessageCircle className="w-4 h-4 text-emerald-300" />;
+        return <MessageCircle className="w-4 h-4 text-emerald-400" />;
       case 'command':
-        return <Zap className="w-4 h-4 text-sky-300" />;
+        return <Zap className="w-4 h-4 text-sky-400" />;
       case 'web':
-        return <Globe className="w-4 h-4 text-indigo-300" />;
+        return <Globe className="w-4 h-4 text-indigo-400" />;
       default:
-        return <AppWindow className="w-4 h-4 text-white/85" />;
+        return <AppWindow className="w-4 h-4 opacity-85" />;
     }
   };
 
   return (
     <div className="w-full h-full p-3 flex flex-col justify-start select-none">
-      <div className="w-full rounded-[26px] liquid-glass-elevated overflow-hidden animate-glass-reveal">
+      <div className="w-full rounded-[22px] solid-panel-surface overflow-hidden animate-glass-reveal">
         {/* Search Input Bar */}
-        <div className="flex items-center gap-3 px-4 py-3.5 border-b border-white/15">
-          <Search className="w-5 h-5 text-white/75 shrink-0" />
+        <div className="flex items-center gap-3 px-4 py-3.5 border-b border-white/12">
+          <Search className="w-5 h-5 opacity-70 shrink-0" />
           <input
             ref={inputRef}
             type="text"
@@ -270,41 +284,56 @@ export const Spotlight: React.FC<SpotlightProps> = ({
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={handleKeyDown}
             placeholder="Spotlight Search — Apps, SMS/RCS, Math (e.g. 128*4), Commands..."
-            className="w-full bg-transparent text-[16px] placeholder:text-white/45 focus:outline-none"
+            className="w-full bg-transparent text-[16px] placeholder:opacity-45 focus:outline-none"
           />
-          <kbd className="hidden sm:inline-block px-2 py-0.5 rounded-lg text-[11px] bg-white/12 border border-white/20 text-white/70 font-mono">
+          <kbd className="hidden sm:inline-block px-2 py-0.5 rounded-lg text-[11px] solid-panel-pill font-mono opacity-80">
             ESC
           </kbd>
         </div>
 
         {/* Results */}
         <div className="max-h-[340px] overflow-y-auto p-2 space-y-1">
-          {results.map((item, idx) => (
-            <button
-              key={item.id}
-              type="button"
-              onMouseEnter={() => setSelectedIdx(idx)}
-              onClick={item.run}
-              className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-2xl text-left transition-colors cursor-pointer ${
-                idx === selectedIdx
-                  ? 'bg-sky-500/75 text-white shadow-sm'
-                  : 'hover:bg-white/10'
-              }`}
-            >
-              <span className="w-8 h-8 rounded-xl bg-white/12 border border-white/20 flex items-center justify-center shrink-0">
-                {renderIcon(item.kind)}
-              </span>
-              <div className="min-w-0 flex-1">
-                <div className="text-[13.5px] font-medium truncate">{item.title}</div>
-                <div className="text-[11.5px] opacity-70 truncate">{item.subtitle}</div>
-              </div>
-              {idx === selectedIdx && (
-                <span className="text-[11px] opacity-80 font-mono flex items-center gap-1">
-                  <Terminal className="w-3 h-3" /> ↵
+          {results.map((item, idx) => {
+            const isSelected = idx === selectedIdx;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onMouseEnter={() => setSelectedIdx(idx)}
+                onClick={item.run}
+                className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-[14px] text-left transition-colors cursor-pointer ${
+                  isSelected
+                    ? 'bg-[#0a84ff] text-white shadow-sm'
+                    : 'hover:bg-white/10'
+                }`}
+              >
+                <span
+                  className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${
+                    isSelected
+                      ? 'bg-white/20 border border-white/30'
+                      : 'solid-panel-pill'
+                  }`}
+                >
+                  {renderIcon(item.kind, isSelected)}
                 </span>
-              )}
-            </button>
-          ))}
+                <div className="min-w-0 flex-1">
+                  <div className="text-[13.5px] font-medium truncate">{item.title}</div>
+                  <div
+                    className={`text-[11.5px] truncate ${
+                      isSelected ? 'text-white/85' : 'opacity-65'
+                    }`}
+                  >
+                    {item.subtitle}
+                  </div>
+                </div>
+                {isSelected && (
+                  <span className="text-[11px] text-white/90 font-mono flex items-center gap-1">
+                    <Terminal className="w-3 h-3" /> ↵
+                  </span>
+                )}
+              </button>
+            );
+          })}
         </div>
       </div>
     </div>
