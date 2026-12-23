@@ -1,10 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import {
   Bluetooth,
-  Cpu,
   Eye,
   EyeOff,
-  Flame,
   LayoutPanelTop,
   MessageSquare,
   Moon,
@@ -52,7 +50,7 @@ export const ControlCenter: React.FC<ControlCenterProps> = ({
           setBrightness(t.brightness_percent);
         }
       } catch {
-        // Ignore transient fetch errors
+        // Ignore transient errors
       }
     };
     load();
@@ -63,7 +61,7 @@ export const ControlCenter: React.FC<ControlCenterProps> = ({
       } catch {
         // Ignore
       }
-    }, 2000);
+    }, 2200);
     return () => {
       mounted = false;
       clearInterval(id);
@@ -72,8 +70,7 @@ export const ControlCenter: React.FC<ControlCenterProps> = ({
 
   const handleToggleTaskbar = async () => {
     if (!config) return;
-    const next = !config.taskbar_hidden;
-    const actual = await setWindowsTaskbarHidden(next);
+    const actual = await setWindowsTaskbarHidden(!config.taskbar_hidden);
     const updated: ShellConfig = { ...config, taskbar_hidden: actual };
     setConfig(updated);
     await updateShellConfig(updated);
@@ -81,8 +78,7 @@ export const ControlCenter: React.FC<ControlCenterProps> = ({
 
   const handleToggleAppBar = async () => {
     if (!config) return;
-    const next = !config.appbar_reserved;
-    const actual = await setAppBarReserved(next);
+    const actual = await setAppBarReserved(!config.appbar_reserved);
     const updated: ShellConfig = { ...config, appbar_reserved: actual };
     setConfig(updated);
     await updateShellConfig(updated);
@@ -100,21 +96,21 @@ export const ControlCenter: React.FC<ControlCenterProps> = ({
 
   return (
     <div className="w-full h-full p-2.5 select-none">
-      <div className="w-full rounded-[26px] p-3.5 liquid-glass-elevated animate-glass-reveal space-y-3">
-        {/* Top Row: Connectivity + Quick Modes */}
+      <div className="w-full rounded-[22px] p-3 liquid-glass-elevated animate-glass-reveal space-y-2.5 text-[12.5px]">
+        {/* Top Bento Row */}
         <div className="grid grid-cols-2 gap-2.5">
-          <div className="rounded-2xl p-2.5 liquid-pill space-y-2">
+          <div className="rounded-[16px] p-2.5 liquid-pill space-y-2.5">
             <button
               type="button"
               onClick={() => runSystemAction('wifi_settings')}
               className="w-full flex items-center gap-2.5 text-left cursor-pointer"
             >
-              <span className="w-8 h-8 rounded-full bg-sky-500/85 flex items-center justify-center text-white shadow">
-                <Wifi className="w-4 h-4" />
+              <span className="w-7 h-7 rounded-full bg-[#0a84ff] flex items-center justify-center text-white shrink-0">
+                <Wifi className="w-3.5 h-3.5" />
               </span>
-              <div className="min-w-0">
-                <div className="text-[12.5px] font-semibold leading-tight">Wi-Fi</div>
-                <div className="text-[11px] opacity-70 truncate">
+              <div className="min-w-0 leading-tight">
+                <div className="font-semibold">Wi-Fi</div>
+                <div className="text-[11px] opacity-60 truncate">
                   {telemetry?.wifi_name || 'Connected'}
                 </div>
               </div>
@@ -125,13 +121,13 @@ export const ControlCenter: React.FC<ControlCenterProps> = ({
               onClick={() => runSystemAction('bluetooth_settings')}
               className="w-full flex items-center gap-2.5 text-left cursor-pointer"
             >
-              <span className="w-8 h-8 rounded-full bg-blue-500/85 flex items-center justify-center text-white shadow">
-                <Bluetooth className="w-4 h-4" />
+              <span className="w-7 h-7 rounded-full bg-[#0a84ff] flex items-center justify-center text-white shrink-0">
+                <Bluetooth className="w-3.5 h-3.5" />
               </span>
-              <div className="min-w-0">
-                <div className="text-[12.5px] font-semibold leading-tight">Bluetooth</div>
-                <div className="text-[11px] opacity-70">
-                  {telemetry?.bluetooth_enabled ? 'On · Phone Link' : 'Off'}
+              <div className="min-w-0 leading-tight">
+                <div className="font-semibold">Bluetooth</div>
+                <div className="text-[11px] opacity-60 truncate">
+                  {telemetry?.bluetooth_enabled ? 'Phone Link' : 'Off'}
                 </div>
               </div>
             </button>
@@ -141,19 +137,19 @@ export const ControlCenter: React.FC<ControlCenterProps> = ({
             <button
               type="button"
               onClick={handleToggleTheme}
-              className="rounded-2xl px-3 py-2 liquid-pill flex items-center gap-2.5 cursor-pointer text-left"
+              className="rounded-[16px] px-2.5 py-2 liquid-pill flex items-center gap-2.5 cursor-pointer text-left"
             >
-              <span className="w-8 h-8 rounded-full bg-indigo-500/80 flex items-center justify-center text-white shadow">
+              <span className="w-7 h-7 rounded-full bg-white/15 flex items-center justify-center shrink-0">
                 {config?.glass_theme === 'light' ? (
-                  <Sun className="w-4 h-4" />
+                  <Sun className="w-3.5 h-3.5" />
                 ) : (
-                  <Moon className="w-4 h-4" />
+                  <Moon className="w-3.5 h-3.5" />
                 )}
               </span>
-              <div>
-                <div className="text-[12.5px] font-semibold leading-tight">Liquid Glass</div>
-                <div className="text-[11px] opacity-70 capitalize">
-                  {config?.glass_theme || 'dark'} Mode
+              <div className="leading-tight min-w-0">
+                <div className="font-semibold">Appearance</div>
+                <div className="text-[11px] opacity-60 capitalize">
+                  {config?.glass_theme || 'dark'} Glass
                 </div>
               </div>
             </button>
@@ -163,108 +159,90 @@ export const ControlCenter: React.FC<ControlCenterProps> = ({
               onClick={() =>
                 onOpenMessages ? onOpenMessages() : toggleShellWindow('messages')
               }
-              className="rounded-2xl px-3 py-2 liquid-pill flex items-center gap-2.5 cursor-pointer text-left"
+              className="rounded-[16px] px-2.5 py-2 liquid-pill flex items-center gap-2.5 cursor-pointer text-left"
             >
-              <span className="w-8 h-8 rounded-full bg-emerald-500/85 flex items-center justify-center text-white shadow">
-                <MessageSquare className="w-4 h-4" />
+              <span className="w-7 h-7 rounded-full bg-[#30d158] flex items-center justify-center text-white shrink-0">
+                <MessageSquare className="w-3.5 h-3.5" />
               </span>
-              <div>
-                <div className="text-[12.5px] font-semibold leading-tight">Messages</div>
-                <div className="text-[11px] opacity-70">SMS · RCS · Hub</div>
+              <div className="leading-tight min-w-0">
+                <div className="font-semibold">Messages</div>
+                <div className="text-[11px] opacity-60">SMS &amp; RCS</div>
               </div>
             </button>
           </div>
         </div>
 
-        {/* Display Brightness Slider */}
-        <div className="rounded-2xl p-3 liquid-pill space-y-1.5">
-          <div className="flex items-center justify-between text-[12px] font-medium">
-            <span className="flex items-center gap-1.5">
-              <Sun className="w-3.5 h-3.5 text-amber-300" />
-              Display Brightness
-            </span>
-            <span className="font-mono tabular-nums opacity-75">{brightness}%</span>
+        {/* Display Brightness Pill Slider (macOS inset icon style) */}
+        <div className="rounded-[16px] p-2.5 liquid-pill space-y-1.5">
+          <div className="flex items-center justify-between font-semibold">
+            <span>Display</span>
+            <span className="font-normal opacity-60 tabular-nums">{brightness}%</span>
           </div>
-          <input
-            type="range"
-            min={10}
-            max={100}
-            value={brightness}
-            onChange={(e) => {
-              const val = Number(e.target.value);
-              setBrightness(val);
-              setSystemBrightness(val);
-            }}
-            className="w-full glass-slider"
-          />
-        </div>
-
-        {/* Audio Volume Slider */}
-        <div className="rounded-2xl p-3 liquid-pill space-y-1.5">
-          <div className="flex items-center justify-between text-[12px] font-medium">
-            <span className="flex items-center gap-1.5">
-              <Volume2 className="w-3.5 h-3.5 text-sky-300" />
-              Sound Volume
-            </span>
-            <span className="font-mono tabular-nums opacity-75">{volume}%</span>
-          </div>
-          <input
-            type="range"
-            min={0}
-            max={100}
-            value={volume}
-            onChange={(e) => {
-              const val = Number(e.target.value);
-              setVolume(val);
-              setSystemVolume(val);
-            }}
-            className="w-full glass-slider"
-          />
-        </div>
-
-        {/* Lenovo Core Ultra 9 + RTX 5070 Live Hardware Card */}
-        <div className="rounded-2xl p-3 liquid-pill space-y-2">
-          <div className="flex items-center justify-between">
-            <span className="text-[12px] font-semibold flex items-center gap-1.5">
-              <Cpu className="w-3.5 h-3.5 text-sky-300" />
-              Lenovo Hardware Telemetry
-            </span>
-            <span className="text-[11px] font-mono text-emerald-300 flex items-center gap-1">
-              <Flame className="w-3 h-3" />
-              {Math.round(telemetry?.gpu_temp_c ?? 44)}°C
-            </span>
-          </div>
-          <div className="grid grid-cols-3 gap-2 text-center">
-            <div className="rounded-xl bg-white/10 py-1.5 px-1">
-              <div className="text-[10px] opacity-70">Core Ultra 9</div>
-              <div className="text-[13px] font-mono font-semibold tabular-nums">
-                {Math.round(telemetry?.cpu_percent ?? 14)}%
-              </div>
-            </div>
-            <div className="rounded-xl bg-white/10 py-1.5 px-1">
-              <div className="text-[10px] opacity-70">RTX 5070</div>
-              <div className="text-[13px] font-mono font-semibold tabular-nums text-emerald-300">
-                {Math.round(telemetry?.gpu_percent ?? 18)}%
-              </div>
-            </div>
-            <div className="rounded-xl bg-white/10 py-1.5 px-1">
-              <div className="text-[10px] opacity-70">Memory</div>
-              <div className="text-[13px] font-mono font-semibold tabular-nums">
-                {(telemetry?.ram_used_gb ?? 11.4).toFixed(1)}G
-              </div>
-            </div>
+          <div className="mac-slider-wrap">
+            <div className="mac-slider-fill" style={{ width: `${brightness}%` }} />
+            <Sun
+              className="w-3.5 h-3.5 pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 z-10"
+              style={{ color: 'var(--slider-icon)' }}
+            />
+            <input
+              type="range"
+              min={10}
+              max={100}
+              value={brightness}
+              onChange={(e) => {
+                const val = Number(e.target.value);
+                setBrightness(val);
+                setSystemBrightness(val);
+              }}
+              className="mac-slider-input"
+            />
           </div>
         </div>
 
-        {/* Shell Integration Controls (Safe & Reversible) */}
+        {/* Sound Volume Pill Slider (macOS inset icon style) */}
+        <div className="rounded-[16px] p-2.5 liquid-pill space-y-1.5">
+          <div className="flex items-center justify-between font-semibold">
+            <span>Sound</span>
+            <span className="font-normal opacity-60 tabular-nums">{volume}%</span>
+          </div>
+          <div className="mac-slider-wrap">
+            <div className="mac-slider-fill" style={{ width: `${volume}%` }} />
+            <Volume2
+              className="w-3.5 h-3.5 pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 z-10"
+              style={{ color: 'var(--slider-icon)' }}
+            />
+            <input
+              type="range"
+              min={0}
+              max={100}
+              value={volume}
+              onChange={(e) => {
+                const val = Number(e.target.value);
+                setVolume(val);
+                setSystemVolume(val);
+              }}
+              className="mac-slider-input"
+            />
+          </div>
+        </div>
+
+        {/* Subtle Lenovo Hardware Telemetry Row */}
+        <div className="rounded-[16px] px-3 py-2.5 liquid-pill flex items-center justify-between">
+          <span className="opacity-70">Lenovo Pro</span>
+          <span className="font-mono text-[11.5px] tabular-nums opacity-90">
+            U9 {Math.round(telemetry?.cpu_percent ?? 14)}% · RTX{' '}
+            {Math.round(telemetry?.gpu_percent ?? 18)}% ·{' '}
+            {Math.round(telemetry?.gpu_temp_c ?? 44)}°C
+          </span>
+        </div>
+
+        {/* Safe Windows Shell Toggles */}
         <div className="grid grid-cols-2 gap-2">
           <button
             type="button"
             onClick={handleToggleTaskbar}
-            className={`rounded-2xl px-3 py-2 text-[12px] font-medium flex items-center justify-center gap-1.5 border transition-colors cursor-pointer ${
-              config?.taskbar_hidden
-                ? 'bg-sky-500/80 border-sky-300/60 text-white'
-                : 'liquid-pill'
+            className={`rounded-[14px] px-2.5 py-2 text-[12px] font-medium flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+              config?.taskbar_hidden ? 'bg-[#0a84ff] text-white' : 'liquid-pill'
             }`}
           >
             {config?.taskbar_hidden ? (
@@ -272,20 +250,18 @@ export const ControlCenter: React.FC<ControlCenterProps> = ({
             ) : (
               <EyeOff className="w-3.5 h-3.5" />
             )}
-            {config?.taskbar_hidden ? 'Show Win Taskbar' : 'Hide Win Taskbar'}
+            {config?.taskbar_hidden ? 'Show Taskbar' : 'Hide Taskbar'}
           </button>
 
           <button
             type="button"
             onClick={handleToggleAppBar}
-            className={`rounded-2xl px-3 py-2 text-[12px] font-medium flex items-center justify-center gap-1.5 border transition-colors cursor-pointer ${
-              config?.appbar_reserved
-                ? 'bg-sky-500/80 border-sky-300/60 text-white'
-                : 'liquid-pill'
+            className={`rounded-[14px] px-2.5 py-2 text-[12px] font-medium flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+              config?.appbar_reserved ? 'bg-[#0a84ff] text-white' : 'liquid-pill'
             }`}
           >
             <LayoutPanelTop className="w-3.5 h-3.5" />
-            {config?.appbar_reserved ? 'AppBar Active' : 'Reserve Top Bar'}
+            {config?.appbar_reserved ? 'AppBar On' : 'Reserve Bar'}
           </button>
         </div>
       </div>
