@@ -61,6 +61,7 @@ export interface ShellConfig {
   glass_tint: string;
   glass_clarity: number;
   dock_auto_hide?: boolean;
+  low_battery_mode?: boolean;
 }
 
 export function isTauriRuntime(): boolean {
@@ -253,9 +254,15 @@ export async function getShellConfig(): Promise<ShellConfig> {
       glass_tint: 'clear',
       glass_clarity: 78,
       dock_auto_hide: true,
+      low_battery_mode: false,
     };
   }
   return invoke<ShellConfig>('get_shell_config');
+}
+
+export async function setLowBatteryMode(enabled: boolean): Promise<boolean> {
+  if (!isTauriRuntime()) return enabled;
+  return invoke<boolean>('set_low_battery_mode', { enabled });
 }
 
 export async function getDockVisible(): Promise<boolean> {

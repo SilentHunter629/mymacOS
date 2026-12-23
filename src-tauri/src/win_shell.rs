@@ -1290,6 +1290,26 @@ mod platform {
         })
     }
 
+    pub fn set_low_battery_mode_windows(enabled: bool) {
+        let threshold = if enabled { "100" } else { "20" };
+        std::thread::spawn(move || {
+            let _ = Command::new("powercfg")
+                .args([
+                    "/setdcvalueindex",
+                    "SCHEME_CURRENT",
+                    "SUB_ENERGYSAVER",
+                    "ESBATTTHRESHOLD",
+                    threshold,
+                ])
+                .creation_flags(CREATE_NO_WINDOW)
+                .output();
+            let _ = Command::new("powercfg")
+                .args(["/setactive", "SCHEME_CURRENT"])
+                .creation_flags(CREATE_NO_WINDOW)
+                .output();
+        });
+    }
+
     pub fn launch_target(target: &str) {
         let _ = Command::new("cmd")
             .args(["/C", "start", "", target])
@@ -2217,6 +2237,7 @@ mod platform {
     pub fn get_nvidia_gpu_stats() -> Option<GpuTelemetry> {
         None
     }
+    pub fn set_low_battery_mode_windows(_enabled: bool) {}
     pub fn launch_target(_target: &str) {}
     pub fn launch_external_browser_if_installed(_browser: &str, _url: Option<&str>) -> bool {
         false

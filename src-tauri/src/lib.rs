@@ -48,6 +48,8 @@ pub struct ShellConfig {
     pub glass_clarity: u8,
     #[serde(default = "default_dock_auto_hide")]
     pub dock_auto_hide: bool,
+    #[serde(default)]
+    pub low_battery_mode: bool,
 }
 
 impl Default for ShellConfig {
@@ -63,6 +65,7 @@ impl Default for ShellConfig {
             glass_tint: "clear".into(),
             glass_clarity: 78,
             dock_auto_hide: true,
+            low_battery_mode: false,
         }
     }
 }
@@ -2165,10 +2168,26 @@ fn open_shell_menu(app: AppHandle) {
         None => (0.0, 0.0),
     };
 
-    let _ = menu_win.set_size(LogicalSize::new(268.0, 348.0));
+    let _ = menu_win.set_size(LogicalSize::new(268.0, 384.0));
     let _ = menu_win.set_position(LogicalPosition::new(mon_x + 8.0, mon_y + 34.0));
     let _ = menu_win.show();
     let _ = menu_win.set_focus();
+}
+
+#[tauri::command]
+fn set_low_battery_mode(
+    enabled: bool,
+    app: AppHandle,
+    state: tauri::State<'_, AppState>,
+) -> bool {
+    {
+        let mut cfg = state.config.lock().unwrap();
+        cfg.low_battery_mode = enabled;
+        save_persisted_config(&cfg);
+    }
+    win_shell::set_low_battery_mode_windows(enabled);
+    let _ = app.emit("low-battery-mode", enabled);
+    enabled
 }
 
 #[tauri::command]
@@ -2656,6 +2675,7 @@ pub fn run() {
             get_active_app_target,
             open_active_app_menu,
             open_shell_menu,
+            set_low_battery_mode,
             set_dock_menu_open,
             launch_app,
             list_installed_apps,

@@ -1,13 +1,16 @@
 import React, { useEffect, useState } from 'react';
+import { listen } from '@tauri-apps/api/event';
 import { MyMacOsBrandMark } from './AppIcons';
 import {
   forceStopShell,
+  getShellConfig,
   getSystemTelemetry,
   isTauriRuntime,
   openActiveAppMenu,
   openShellMenu,
   quitShell,
   runSystemAction,
+  setLowBatteryMode,
   SystemTelemetry,
   toggleShellWindow,
 } from '../lib/tauriBridge';
@@ -29,6 +32,7 @@ export const MenuBar: React.FC<MenuBarProps> = ({
   onOpenSettings,
 }) => {
   const [telemetry, setTelemetry] = useState<SystemTelemetry | null>(null);
+  const [lowBatteryMode, setLowBatteryModeState] = useState(false);
   const [clock, setClock] = useState('');
   const [menuOpen, setMenuOpen] = useState(false);
 
@@ -55,17 +59,39 @@ export const MenuBar: React.FC<MenuBarProps> = ({
     let mounted = true;
     const poll = async () => {
       try {
-        const data = await getSystemTelemetry();
-        if (mounted) setTelemetry(data);
+        const [data, cfg] = await Promise.all([
+          getSystemTelemetry(),
+          getShellConfig().catch(() => null),
+        ]);
+        if (mounted) {
+          setTelemetry(data);
+          if (cfg && typeof cfg.low_battery_mode === 'boolean') {
+            setLowBatteryModeState(cfg.low_battery_mode);
+          }
+        }
       } catch {
         // Ignore transient polling errors
       }
     };
     poll();
     const id = setInterval(poll, 2200);
+
+    let unlisten: (() => void) | null = null;
+    if (isTauriRuntime()) {
+      listen<boolean>('low-battery-mode', (e) => {
+        if (mounted) setLowBatteryModeState(Boolean(e.payload));
+      })
+        .then((fn) => {
+          if (mounted) unlisten = fn;
+          else fn();
+        })
+        .catch(() => {});
+    }
+
     return () => {
       mounted = false;
       clearInterval(id);
+      if (unlisten) unlisten();
     };
   }, []);
 
@@ -86,6 +112,12 @@ export const MenuBar: React.FC<MenuBarProps> = ({
     await runSystemAction(action);
   };
 
+  const handleToggleLowBattery = async () => {
+    const next = !lowBatteryMode;
+    setLowBatteryModeState(next);
+    await setLowBatteryMode(next);
+  };
+
   const handleShellMenuTrigger = (e?: React.MouseEvent) => {
     if (e) e.preventDefault();
     if (isTauriRuntime()) {
@@ -95,7 +127,16 @@ export const MenuBar: React.FC<MenuBarProps> = ({
     }
   };
 
-  const battPct = Math.max(8, Math.min(100, telemetry?.battery_percent ?? 92));
+  const battPct = Math.max(0, Math.min(100, telemetry?.battery_percent ?? 92));
+  const isCharging = Boolean(telemetry?.is_charging);
+  const batteryFillColor = lowBatteryMode
+    ? '#facc15'
+    : battPct <= 10
+    ? '#ff453a'
+    : battPct < 25
+    ? '#facc15'
+    : '#30d158';
+  const batteryFillWidth = Math.max(2, (19.6 * battPct) / 100);
 
   return (
     <div className="relative w-full h-full px-3 flex items-center justify-between gap-2 text-[12.5px] font-medium liquid-glass border-x-0 border-t-0 select-none overflow-hidden">
@@ -157,6 +198,19 @@ export const MenuBar: React.FC<MenuBarProps> = ({
                 className="w-full text-left px-2.5 py-1 rounded-[7px] hover:bg-[#0a84ff] hover:text-white transition-colors"
               >
                 Force Quit...
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMenuOpen(false);
+                  void handleToggleLowBattery();
+                }}
+                className="w-full text-left px-2.5 py-1 rounded-[7px] hover:bg-[#0a84ff] hover:text-white transition-colors flex items-center justify-between"
+              >
+                <span>Low Battery Mode</span>
+                <span className="text-[10px] font-bold opacity-80">
+                  {lowBatteryMode ? 'LBM ON' : 'OFF'}
+                </span>
               </button>
               <div className="my-1 border-t border-white/15" />
               <button
@@ -301,15 +355,96 @@ export const MenuBar: React.FC<MenuBarProps> = ({
           </svg>
         </button>
 
-        {/* Authentic macOS Battery Capsule */}
-        <div className="hidden sm:flex items-center gap-1.5 opacity-90">
-          <span className="text-[12px] tabular-nums opacity-80">{battPct}%</span>
-          <svg width="23" height="12" viewBox="0 0 25 12" fill="none">
-            <rect x="0.75" y="0.75" width="20.5" height="10.5" rx="3" stroke="currentColor" strokeOpacity="0.65" strokeWidth="1.2" />
-            <rect x="2.5" y="2.5" width={(17 * battPct) / 100} height="7" rx="1.4" fill="currentColor" />
-            <path d="M23 4.2V7.8C23.7 7.5 24.2 6.8 24.2 6C24.2 5.2 23.7 4.5 23 4.2Z" fill="currentColor" fillOpacity="0.65" />
-          </svg>
-        </div>
+        {/* Dynamic Battery Capsule (Green >=25%, Yellow <25%, Red <=10%, Lightning Bolt when Charging, Yellow + LBM in Low Battery Mode) */}
+        <button
+          type="button"
+          onClick={() => void handleToggleLowBattery()}
+          className="hidden sm:flex items-center gap-1.5 px-1 py-0.5 rounded-[5px] hover:bg-white/15 transition-colors cursor-pointer"
+          title={`${battPct}% · ${isCharging ? 'Plugged In & Charging' : 'On Battery'}${
+            lowBatteryMode ? ' · Low Battery Mode (LBM ON)' : ''
+          } — Click to toggle Low Battery Mode`}
+        >
+          <span className="text-[12px] tabular-nums opacity-85">{battPct}%</span>
+          {lowBatteryMode ? (
+            <div className="flex items-center gap-0.5">
+              {isCharging && (
+                <svg width="9" height="13" viewBox="0 0 12 16" fill="none" aria-label="Charging">
+                  <path
+                    d="M7.2 0.8L1.4 8.8H5.6L4.6 15.2L10.6 7.0H6.3L7.2 0.8Z"
+                    fill="#facc15"
+                    stroke="rgba(0,0,0,0.45)"
+                    strokeWidth="0.7"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+              )}
+              <svg width="34" height="15" viewBox="0 0 36 15" fill="none" aria-label="Low Battery Mode">
+                <rect
+                  x="0.75"
+                  y="0.75"
+                  width="31"
+                  height="13.5"
+                  rx="3.6"
+                  fill="#facc15"
+                  stroke="#ca8a04"
+                  strokeWidth="1.2"
+                />
+                <path
+                  d="M32.8 5.0V10.0C33.8 9.6 34.5 8.6 34.5 7.5C34.5 6.4 33.8 5.4 32.8 5.0Z"
+                  fill="#ca8a04"
+                />
+                <text
+                  x="16.25"
+                  y="10.2"
+                  textAnchor="middle"
+                  fill="#111827"
+                  fontSize="7.4"
+                  fontWeight="800"
+                  fontFamily="system-ui, -apple-system, sans-serif"
+                  letterSpacing="0.35"
+                >
+                  LBM
+                </text>
+              </svg>
+            </div>
+          ) : (
+            <svg width="26" height="14" viewBox="0 0 28 14" fill="none" aria-label="Battery">
+              <rect
+                x="0.9"
+                y="1"
+                width="23"
+                height="12"
+                rx="3.4"
+                stroke="currentColor"
+                strokeOpacity="0.6"
+                strokeWidth="1.2"
+              />
+              <rect
+                x="2.6"
+                y="2.7"
+                width={batteryFillWidth}
+                height="8.6"
+                rx="1.8"
+                fill={batteryFillColor}
+              />
+              <path
+                d="M25.2 4.7V9.3C26.1 8.9 26.7 8.0 26.7 7C26.7 6.0 26.1 5.1 25.2 4.7Z"
+                fill="currentColor"
+                fillOpacity="0.6"
+              />
+              {isCharging && (
+                <path
+                  d="M13.7 1.8L9.5 7.7H12.4L11.3 12.2L15.6 6.1H12.7L13.7 1.8Z"
+                  fill="#ffffff"
+                  stroke="rgba(0,0,0,0.65)"
+                  strokeWidth="0.75"
+                  strokeLinejoin="round"
+                  paintOrder="stroke"
+                />
+              )}
+            </svg>
+          )}
+        </button>
 
         <button
           type="button"

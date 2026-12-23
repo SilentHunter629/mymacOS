@@ -30,6 +30,7 @@ import {
   replaySplash,
   runSystemAction,
   setAppBarReserved,
+  setLowBatteryMode,
   setSystemBrightness,
   setSystemVolume,
   setWindowsTaskbarHidden,
@@ -942,6 +943,31 @@ export const SettingsApp: React.FC<SettingsAppProps> = ({ onClose, onThemeChange
                     {telemetry?.battery_percent ?? 92}%
                   </span>
                 </div>
+                <div className="flex items-center justify-between border-t border-white/10 pt-3">
+                  <div>
+                    <div className="font-semibold">Low Battery Mode (LBM)</div>
+                    <div className="text-[11.5px] opacity-65">
+                      Enables Windows Energy Saver and displays yellow LBM badge in Menu Bar
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      if (!config) return;
+                      const next = !config.low_battery_mode;
+                      await setLowBatteryMode(next);
+                      setConfig({ ...config, low_battery_mode: next });
+                      setPowerMode(next ? 'efficiency' : 'balanced');
+                    }}
+                    className={`px-3 py-1 rounded-full text-[11.5px] font-semibold cursor-pointer ${
+                      config?.low_battery_mode
+                        ? 'bg-[#facc15] text-[#111827]'
+                        : 'bg-white/12 hover:bg-white/20'
+                    }`}
+                  >
+                    {config?.low_battery_mode ? 'LBM On' : 'Off'}
+                  </button>
+                </div>
                 <div className="grid grid-cols-3 gap-1.5">
                   {(
                     [
@@ -953,7 +979,12 @@ export const SettingsApp: React.FC<SettingsAppProps> = ({ onClose, onThemeChange
                     <button
                       key={id}
                       type="button"
-                      onClick={() => setPowerMode(id)}
+                      onClick={async () => {
+                        setPowerMode(id);
+                        const enableLbm = id === 'efficiency';
+                        await setLowBatteryMode(enableLbm);
+                        if (config) setConfig({ ...config, low_battery_mode: enableLbm });
+                      }}
                       className={`py-1.5 rounded-xl font-medium cursor-pointer ${
                         powerMode === id ? 'bg-[#0a84ff] text-white' : 'bg-white/10'
                       }`}

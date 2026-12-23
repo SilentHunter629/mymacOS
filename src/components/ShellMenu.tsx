@@ -1,5 +1,7 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
+import { listen } from '@tauri-apps/api/event';
 import {
+  BatteryLow,
   Info,
   Lock,
   LogOut,
@@ -12,13 +14,43 @@ import {
 } from 'lucide-react';
 import {
   forceStopShell,
+  getShellConfig,
   hideCurrentWindow,
+  isTauriRuntime,
   quitShell,
   runSystemAction,
+  setLowBatteryMode,
   toggleShellWindow,
 } from '../lib/tauriBridge';
 
 export const ShellMenu: React.FC = () => {
+  const [lowBatteryMode, setLowBatteryModeState] = useState(false);
+
+  useEffect(() => {
+    const sync = () => {
+      getShellConfig()
+        .then((c) => setLowBatteryModeState(Boolean(c.low_battery_mode)))
+        .catch(() => {});
+    };
+    sync();
+    window.addEventListener('focus', sync);
+
+    let unlisten: (() => void) | null = null;
+    if (isTauriRuntime()) {
+      listen<boolean>('low-battery-mode', (e) => {
+        setLowBatteryModeState(Boolean(e.payload));
+      })
+        .then((fn) => {
+          unlisten = fn;
+        })
+        .catch(() => {});
+    }
+    return () => {
+      window.removeEventListener('focus', sync);
+      if (unlisten) unlisten();
+    };
+  }, []);
+
   const openWin = async (label: string) => {
     await hideCurrentWindow();
     await toggleShellWindow(label);
@@ -27,6 +59,13 @@ export const ShellMenu: React.FC = () => {
   const runAction = async (action: string) => {
     await hideCurrentWindow();
     await runSystemAction(action);
+  };
+
+  const handleToggleLowBatteryMode = async () => {
+    const next = !lowBatteryMode;
+    setLowBatteryModeState(next);
+    await setLowBatteryMode(next);
+    await hideCurrentWindow();
   };
 
   return (
@@ -68,6 +107,31 @@ export const ShellMenu: React.FC = () => {
         >
           <Sliders className="w-3.5 h-3.5 shrink-0 opacity-80" />
           <span>Force Quit Apps (Task Manager)...</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => void handleToggleLowBatteryMode()}
+          className="w-full text-left px-2.5 py-1.5 rounded-[8px] hover:bg-[#0a84ff] hover:text-white transition-colors flex items-center justify-between gap-2 cursor-pointer"
+          title="Toggle Low Battery Mode (turns battery icon yellow with LBM and enables Windows Energy Saver)"
+        >
+          <span className="flex items-center gap-2 min-w-0">
+            <BatteryLow
+              className={`w-3.5 h-3.5 shrink-0 ${
+                lowBatteryMode ? 'text-[#facc15]' : 'opacity-80'
+              }`}
+            />
+            <span className="truncate">Low Battery Mode</span>
+          </span>
+          <span
+            className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold tracking-tight shrink-0 ${
+              lowBatteryMode
+                ? 'bg-[#facc15] text-[#111827]'
+                : 'solid-panel-pill opacity-65'
+            }`}
+          >
+            {lowBatteryMode ? 'LBM ON' : 'OFF'}
+          </span>
         </button>
 
         <div className="my-1 border-t border-white/12" />
