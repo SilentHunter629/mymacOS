@@ -56,12 +56,11 @@ function formatRelativeTime(unixSec: number, nowMs: number): string {
 function targetWindowForNotification(appName: string): string | null {
   const lower = appName.toLowerCase();
   if (
+    lower.includes('imessage') ||
     lower.includes('phone link') ||
     lower.includes('messages') ||
     lower.includes('whatsapp') ||
-    lower.includes('discord') ||
-    lower.includes('telegram') ||
-    lower.includes('beeper')
+    lower.includes('discord')
   ) {
     return 'messages';
   }

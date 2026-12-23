@@ -902,17 +902,17 @@ export const SettingsApp: React.FC<SettingsAppProps> = ({ onClose, onThemeChange
               <div className="rounded-2xl p-4 liquid-pill space-y-3">
                 <div className="font-semibold">SMS, RCS &amp; Multi-Protocol Messaging</div>
                 <p className="opacity-70 leading-relaxed">
-                  Connect Android via <strong>Google Messages (RCS &amp; SMS)</strong>, iPhone/Android via{' '}
-                  <strong>Windows Phone Link</strong>, or stay synced with{' '}
+                  Connect iPhone via <strong>iMessage (iPhone Only · Phone Link)</strong>, Android via{' '}
+                  <strong>Google Messages (RCS &amp; SMS)</strong>, or stay synced with{' '}
                   <strong>WhatsApp</strong> and <strong>Discord</strong>.
                 </p>
                 <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
                     onClick={() => runSystemAction('phone_link')}
-                    className="px-3 py-1.5 rounded-lg bg-[#0a84ff] text-white cursor-pointer"
+                    className="px-3 py-1.5 rounded-lg bg-[#30d158] text-white cursor-pointer"
                   >
-                    Pair Phone in Windows Phone Link
+                    Pair iPhone (iMessage · Phone Link)
                   </button>
                   <button
                     type="button"

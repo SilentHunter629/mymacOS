@@ -7,7 +7,6 @@ import {
   Phone,
   RefreshCw,
   Send,
-  Smartphone,
 } from 'lucide-react';
 import {
   getShellConfig,
@@ -26,15 +25,25 @@ interface MessageProvider {
   subtitle: string;
   url: string;
   accent: string;
+  kind: 'web' | 'phone-link';
 }
 
 const MESSAGE_PROVIDERS: MessageProvider[] = [
+  {
+    id: 'imessage',
+    label: 'iMessage',
+    subtitle: 'iPhone Only · Phone Link',
+    url: 'ms-phone:',
+    accent: '#30d158',
+    kind: 'phone-link',
+  },
   {
     id: 'google-messages',
     label: 'Google Messages',
     subtitle: 'Real SMS & RCS Sync',
     url: 'https://messages.google.com/web/conversations',
     accent: '#0a84ff',
+    kind: 'web',
   },
   {
     id: 'whatsapp',
@@ -42,6 +51,7 @@ const MESSAGE_PROVIDERS: MessageProvider[] = [
     subtitle: 'E2E Encrypted Chats',
     url: 'https://web.whatsapp.com',
     accent: '#25d366',
+    kind: 'web',
   },
   {
     id: 'discord',
@@ -49,6 +59,7 @@ const MESSAGE_PROVIDERS: MessageProvider[] = [
     subtitle: 'Servers, Voice & DMs',
     url: 'https://discord.com/app',
     accent: '#5865f2',
+    kind: 'web',
   },
 ];
 
@@ -66,16 +77,20 @@ export const MessagesApp: React.FC<MessagesAppProps> = ({ mode = 'full', onClose
 
   const isSidebarMode = mode === 'sidebar';
   const activeProvider = useMemo(
-    () => MESSAGE_PROVIDERS.find((p) => p.id === activeId) ?? MESSAGE_PROVIDERS[0],
+    () =>
+      MESSAGE_PROVIDERS.find((p) => p.id === activeId && p.kind === 'web') ??
+      MESSAGE_PROVIDERS[1],
     [activeId]
   );
 
-  // Sync initially saved default channel from persisted config.json
+  // Sync initially saved default web channel from persisted config.json
   useEffect(() => {
     getShellConfig()
       .then((cfg) => {
         if (cfg.default_message_channel) {
-          const exists = MESSAGE_PROVIDERS.some((p) => p.id === cfg.default_message_channel);
+          const exists = MESSAGE_PROVIDERS.some(
+            (p) => p.id === cfg.default_message_channel && p.kind === 'web'
+          );
           if (exists) setActiveId(cfg.default_message_channel);
         }
       })
@@ -83,8 +98,12 @@ export const MessagesApp: React.FC<MessagesAppProps> = ({ mode = 'full', onClose
   }, []);
 
   const handleSelectProvider = async (provider: MessageProvider) => {
-    setActiveId(provider.id);
     setNavError(null);
+    if (provider.kind === 'phone-link') {
+      await runSystemAction('phone_link');
+      return;
+    }
+    setActiveId(provider.id);
     if (isTauriRuntime()) {
       try {
         await messagesNavigate(provider.id, provider.url);
@@ -183,7 +202,7 @@ export const MessagesApp: React.FC<MessagesAppProps> = ({ mode = 'full', onClose
         </button>
       </div>
 
-      {/* Quick SMS via Windows Phone Link */}
+      {/* Quick SMS Compose */}
       <div className="px-2.5 pb-2 shrink-0">
         <button
           type="button"
@@ -193,7 +212,7 @@ export const MessagesApp: React.FC<MessagesAppProps> = ({ mode = 'full', onClose
           }`}
         >
           <Send className="w-3 h-3" />
-          {composeOpen ? 'Close Quick SMS' : 'Quick SMS (Phone Link)'}
+          {composeOpen ? 'Close Quick SMS' : 'Quick SMS (iPhone)'}
         </button>
       </div>
 
@@ -203,8 +222,8 @@ export const MessagesApp: React.FC<MessagesAppProps> = ({ mode = 'full', onClose
           className="mx-2.5 mb-2 p-2.5 rounded-xl liquid-pill space-y-2 text-[11.5px] shrink-0"
         >
           <div className="flex items-center gap-1.5 font-semibold text-[11.5px]">
-            <Phone className="w-3.5 h-3.5 text-[#0a84ff]" />
-            Send via Windows SMS
+            <Phone className="w-3.5 h-3.5 text-[#30d158]" />
+            Send via iMessage / Phone Link
           </div>
           <input
             type="tel"
@@ -273,22 +292,9 @@ export const MessagesApp: React.FC<MessagesAppProps> = ({ mode = 'full', onClose
         })}
       </nav>
 
-      {/* Native Windows 11 Phone Link Bridge + Background Sync Status */}
-      <div className="p-2.5 border-t border-white/12 shrink-0 space-y-2">
-        <button
-          type="button"
-          onClick={() => void runSystemAction('phone_link')}
-          className="w-full px-2.5 py-2 rounded-xl liquid-pill flex items-center gap-2 text-left text-[12px] cursor-pointer"
-        >
-          <span className="w-6 h-6 rounded-[7px] bg-[#30d158] flex items-center justify-center text-white shrink-0">
-            <Smartphone className="w-3.5 h-3.5" />
-          </span>
-          <div className="min-w-0 leading-tight">
-            <div className="font-medium truncate">Windows Phone Link</div>
-            <div className="text-[10.5px] opacity-60 truncate">Android &amp; iPhone SMS</div>
-          </div>
-        </button>
-        <div className="flex items-center gap-1.5 px-1 text-[10px] opacity-65">
+      {/* Background Sync Status Footer */}
+      <div className="px-3 py-2.5 border-t border-white/12 shrink-0">
+        <div className="flex items-center gap-1.5 text-[10px] opacity-65">
           <span className="w-1.5 h-1.5 rounded-full bg-[#30d158] shrink-0" />
           <span className="truncate">Live session stays synced in background</span>
         </div>

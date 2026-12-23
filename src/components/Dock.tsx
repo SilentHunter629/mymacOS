@@ -136,10 +136,11 @@ export const Dock: React.FC<DockProps> = ({
           const msgCount = notifs.filter((n) => {
             const a = n.app.toLowerCase();
             return (
+              n.is_message ||
+              a.includes('imessage') ||
               a.includes('phone link') ||
               a.includes('messages') ||
               a.includes('whatsapp') ||
-              a.includes('telegram') ||
               a.includes('discord') ||
               a.includes('messenger') ||
               a.includes('signal')

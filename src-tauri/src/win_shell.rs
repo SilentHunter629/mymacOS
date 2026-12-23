@@ -1336,7 +1336,7 @@ mod platform {
     fn friendly_notification_app(primary_id: &str) -> (String, String) {
         let lower = primary_id.to_lowercase();
         if lower.contains("yourphone") || lower.contains("phoneexperience") {
-            return ("Phone Link".into(), "#30d158".into());
+            return ("iMessage".into(), "#30d158".into());
         }
         if lower.contains("whatsapp") {
             return ("WhatsApp".into(), "#25d366".into());
@@ -1560,7 +1560,7 @@ mod platform {
                         .to_lowercase();
                         let mut is_message = matches!(
                             app_name.as_str(),
-                            "Phone Link" | "WhatsApp" | "Discord" | "Google Messages" | "Messenger" | "Signal"
+                            "iMessage" | "Phone Link" | "WhatsApp" | "Discord" | "Google Messages" | "Messenger" | "Signal"
                         );
                         if combined_hint.contains("messages.google.com")
                             || combined_hint.contains("google messages")
