@@ -27,6 +27,7 @@ import {
   hideCurrentWindow,
   previewMessageBanner,
   quitShell,
+  replaySplash,
   runSystemAction,
   setAppBarReserved,
   setSystemBrightness,
@@ -290,6 +291,8 @@ export const SettingsApp: React.FC<SettingsAppProps> = ({ onClose, onThemeChange
                 <div className="rounded-2xl p-4 liquid-pill space-y-2.5">
                   <div className="font-semibold text-[13.5px]">About This Lenovo</div>
                   <div className="grid grid-cols-2 gap-y-1.5 text-[12px]">
+                    <span className="opacity-65">System Name</span>
+                    <span className="text-right font-medium">{telemetry?.system_name || 'Windows PC'}</span>
                     <span className="opacity-65">Processor</span>
                     <span className="text-right font-medium">{telemetry?.cpu_brand || 'Intel Core Ultra 9'}</span>
                     <span className="opacity-65">Graphics</span>
@@ -299,6 +302,22 @@ export const SettingsApp: React.FC<SettingsAppProps> = ({ onClose, onThemeChange
                     <span className="opacity-65">Operating System</span>
                     <span className="text-right font-medium">{telemetry?.os_version || 'Windows 11 Pro'}</span>
                   </div>
+                </div>
+
+                <div className="rounded-2xl p-3.5 liquid-pill flex items-center justify-between">
+                  <div>
+                    <div className="font-semibold">Welcome Splash Screen</div>
+                    <div className="text-[11.5px] opacity-65">
+                      Replay the animated startup welcome for {telemetry?.system_name || 'your PC'}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => replaySplash()}
+                    className="px-3 py-1.5 rounded-lg bg-[#0a84ff] text-white font-medium hover:brightness-110 cursor-pointer"
+                  >
+                    Replay Splash
+                  </button>
                 </div>
 
                 <div className="rounded-2xl p-4 liquid-pill space-y-2">

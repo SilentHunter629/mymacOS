@@ -131,7 +131,24 @@ pub struct SystemTelemetry {
     pub active_window_title: String,
     pub os_version: String,
     pub cpu_brand: String,
+    pub system_name: String,
     pub disks: Vec<DiskInfo>,
+}
+
+fn resolve_system_name() -> String {
+    if let Some(host) = System::host_name() {
+        let trimmed = host.trim();
+        if !trimmed.is_empty() {
+            return trimmed.to_string();
+        }
+    }
+    if let Ok(name) = std::env::var("COMPUTERNAME").or_else(|_| std::env::var("HOSTNAME")) {
+        let trimmed = name.trim();
+        if !trimmed.is_empty() {
+            return trimmed.to_string();
+        }
+    }
+    "Windows PC".into()
 }
 
 const DESKTOP_USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
@@ -156,6 +173,7 @@ pub struct AppState {
     pub dock_peeking: AtomicBool,
     pub dock_menu_open: AtomicBool,
     pub uac_active: AtomicBool,
+    pub splash_active: AtomicBool,
     pub dock_peek_until_ms: AtomicU64,
     pub dock_anim_seq: AtomicU64,
     pub banner_seq: AtomicU64,
@@ -325,7 +343,59 @@ fn is_shell_chrome_label(label: &str) -> bool {
             | "control-center"
             | "notification-center"
             | "spotlight"
+            | "splash"
     )
+}
+
+fn position_splash_window(app: &AppHandle, show: bool) {
+    let Some(splash) = app.get_webview_window("splash") else {
+        return;
+    };
+    let monitor = splash
+        .primary_monitor()
+        .ok()
+        .flatten()
+        .or_else(|| splash.current_monitor().ok().flatten());
+
+    let (mon_x, mon_y, phys_w, phys_h, scale) = match monitor {
+        Some(m) => {
+            let pos = m.position();
+            let size = m.size();
+            (
+                pos.x,
+                pos.y,
+                size.width as i32,
+                size.height as i32,
+                m.scale_factor(),
+            )
+        }
+        None => (0, 0, 1920, 1080, 1.0),
+    };
+
+    let logical_w = phys_w as f64 / scale;
+    let logical_h = phys_h as f64 / scale;
+    let _ = splash.set_size(LogicalSize::new(logical_w, logical_h));
+    let _ = splash.set_position(LogicalPosition::new(
+        mon_x as f64 / scale,
+        mon_y as f64 / scale,
+    ));
+
+    #[cfg(target_os = "windows")]
+    if let Ok(hwnd) = splash.hwnd() {
+        if show {
+            win_shell::pin_window_physical(hwnd.0 as isize, mon_x, mon_y, phys_w, phys_h, 1);
+        } else {
+            win_shell::set_window_visible_no_activate(hwnd.0 as isize, false);
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        if show {
+            let _ = splash.show();
+        } else {
+            let _ = splash.hide();
+        }
+    }
 }
 
 fn has_visible_mymacos_app_window(app: &AppHandle) -> bool {
@@ -551,7 +621,7 @@ fn show_incoming_message_banner(
     state: &AppState,
     payload: IncomingMessageBannerPayload,
 ) {
-    if state.uac_active.load(Ordering::SeqCst) {
+    if state.uac_active.load(Ordering::SeqCst) || state.splash_active.load(Ordering::SeqCst) {
         return;
     }
     let seq = state.banner_seq.fetch_add(1, Ordering::SeqCst) + 1;
@@ -699,6 +769,7 @@ fn evaluate_should_minimize_dock(app: &AppHandle, state: &AppState) -> bool {
                     | Some("control-center")
                     | Some("notification-center")
                     | Some("spotlight")
+                    | Some("splash")
                     | None => {
                         currently_minimized
                             && (has_visible_mymacos_app_window(app)
@@ -927,6 +998,10 @@ fn position_shell_windows(app: &AppHandle, state: &AppState) {
             (mon_y as f64 / scale) + bar_h_logical + 6.0,
         ));
     }
+
+    if state.splash_active.load(Ordering::SeqCst) {
+        position_splash_window(app, true);
+    }
 }
 
 fn open_or_toggle_messages_window(
@@ -1130,8 +1205,40 @@ fn get_system_telemetry(state: tauri::State<'_, AppState>) -> SystemTelemetry {
         active_window_title,
         os_version: "Windows 11 Pro".into(),
         cpu_brand,
+        system_name: resolve_system_name(),
         disks,
     }
+}
+
+#[tauri::command]
+fn get_system_name() -> String {
+    resolve_system_name()
+}
+
+#[tauri::command]
+fn dismiss_splash(app: AppHandle, state: tauri::State<'_, AppState>) {
+    state.splash_active.store(false, Ordering::SeqCst);
+    let app_clone = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        position_splash_window(&app_clone, false);
+        if let Some(splash) = app_clone.get_webview_window("splash") {
+            let _ = splash.hide();
+        }
+    });
+}
+
+#[tauri::command]
+fn replay_splash(app: AppHandle, state: tauri::State<'_, AppState>) {
+    state.splash_active.store(true, Ordering::SeqCst);
+    let app_clone = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        position_splash_window(&app_clone, true);
+        if let Some(splash) = app_clone.get_webview_window("splash") {
+            let _ = splash.show();
+            let _ = splash.set_focus();
+            let _ = splash.emit("splash-replay", ());
+        }
+    });
 }
 
 #[tauri::command]
@@ -1697,6 +1804,7 @@ pub fn run() {
         dock_peeking: AtomicBool::new(false),
         dock_menu_open: AtomicBool::new(false),
         uac_active: AtomicBool::new(false),
+        splash_active: AtomicBool::new(true),
         dock_peek_until_ms: AtomicU64::new(0),
         dock_anim_seq: AtomicU64::new(0),
         banner_seq: AtomicU64::new(0),
@@ -1741,6 +1849,22 @@ pub fn run() {
                 });
             });
 
+            // Failsafe auto-dismiss for startup splash so it can never remain stuck on screen
+            let splash_guard_handle = handle.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_secs(15));
+                let st = splash_guard_handle.state::<AppState>();
+                if st.splash_active.swap(false, Ordering::SeqCst) {
+                    let h2 = splash_guard_handle.clone();
+                    let _ = splash_guard_handle.run_on_main_thread(move || {
+                        position_splash_window(&h2, false);
+                        if let Some(splash) = h2.get_webview_window("splash") {
+                            let _ = splash.hide();
+                        }
+                    });
+                }
+            });
+
             // Background shell watcher:
             // 1. Detects Windows User Account Control (UAC) prompts (e.g., installer downloads) and
             //    immediately restores the native Windows taskbar + yields all topmost overlays so
@@ -1773,6 +1897,7 @@ pub fn run() {
                                     "control-center",
                                     "notification-center",
                                     "spotlight",
+                                    "splash",
                                 ] {
                                     if let Some(w) = h_uac.get_webview_window(lbl) {
                                         let _ = w.hide();
@@ -1844,6 +1969,11 @@ pub fn run() {
                         }
                     } else {
                         outside_ticks = 0;
+                    }
+
+                    if st.splash_active.load(Ordering::SeqCst) {
+                        std::thread::sleep(std::time::Duration::from_millis(160));
+                        continue;
                     }
 
                     let should_min = evaluate_should_minimize_dock(&dock_watch_handle, &st);
@@ -2079,6 +2209,9 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             get_system_telemetry,
+            get_system_name,
+            dismiss_splash,
+            replay_splash,
             list_open_windows,
             focus_window,
             exit_app_window,

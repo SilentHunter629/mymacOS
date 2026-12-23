@@ -13,6 +13,7 @@ import { IMessagePane } from './components/IMessagePane';
 import { SettingsApp } from './components/SettingsApp';
 import { WidgetsBoard } from './components/WidgetsBoard';
 import { NotificationCenter } from './components/NotificationCenter';
+import { SplashScreen } from './components/SplashScreen';
 import { getShellConfig, isTauriRuntime } from './lib/tauriBridge';
 import { applyLiquidGlassVars } from './lib/liquidGlassTheme';
 
@@ -21,6 +22,7 @@ export const App: React.FC = () => {
   const [glassTheme, setGlassTheme] = useState<'dark' | 'light'>('dark');
 
   // Interactive preview starts cleanly on the Desktop Home Screen
+  const [showSplashPreview, setShowSplashPreview] = useState(true);
   const [showCC, setShowCC] = useState(false);
   const [showNC, setShowNC] = useState(false);
   const [showSpotlight, setShowSpotlight] = useState(false);
@@ -74,6 +76,14 @@ export const App: React.FC = () => {
   }, []);
 
   const themeClass = glassTheme === 'light' ? 'theme-light' : '';
+
+  if (windowLabel === 'splash') {
+    return (
+      <div className="w-full h-full">
+        <SplashScreen />
+      </div>
+    );
+  }
 
   if (windowLabel === 'menubar') {
     return (
@@ -290,6 +300,10 @@ export const App: React.FC = () => {
           onOpenSettings={() => setShowSettings(true)}
         />
       </div>
+
+      {showSplashPreview && (
+        <SplashScreen onComplete={() => setShowSplashPreview(false)} />
+      )}
     </div>
   );
 };

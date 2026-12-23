@@ -171,6 +171,22 @@
         "resizable": false,
         "shadow": false,
         "visible": false
+      },
+      {
+        "label": "splash",
+        "title": "mymacOS Welcome",
+        "url": "index.html",
+        "width": 1920,
+        "height": 1080,
+        "x": 0,
+        "y": 0,
+        "decorations": false,
+        "transparent": true,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "resizable": false,
+        "shadow": false,
+        "visible": true
       }
     ],
     "security": {

@@ -14,7 +14,8 @@
     "messages",
     "settings",
     "widgets",
-    "notification-center"
+    "notification-center",
+    "splash"
   ],
   "permissions": [
     "core:default",

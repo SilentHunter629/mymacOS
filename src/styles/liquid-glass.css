@@ -282,3 +282,426 @@ body,
   background: rgba(255, 255, 255, 0.2);
   border-radius: 9999px;
 }
+
+/* ============================================================================
+   Full-Screen SilentHunter-Inspired mymacOS Startup & Welcome Splash Stage
+   ============================================================================ */
+.mymacos-splash-stage {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  background: #070b10;
+  color: #eef2f7;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 28px 20px;
+  overflow: hidden;
+  user-select: none;
+  opacity: 1;
+  transform: scale(1);
+  transition:
+    opacity 0.85s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.85s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.mymacos-splash-stage.exiting {
+  opacity: 0;
+  transform: scale(1.02);
+  pointer-events: none;
+}
+
+.mymacos-splash-ambient {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(circle at 50% 42%, rgba(56, 189, 248, 0.11) 0%, transparent 44%),
+    radial-gradient(circle at 38% 58%, rgba(129, 140, 248, 0.08) 0%, transparent 48%),
+    radial-gradient(circle at 64% 36%, rgba(45, 212, 191, 0.07) 0%, transparent 46%);
+}
+
+.startup-content {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  max-width: 680px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 14px;
+}
+
+.startup-phase-enter {
+  animation: startupPhaseIn 0.52s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.sh-boot-circle-wrap {
+  position: relative;
+  width: 176px;
+  height: 176px;
+  display: grid;
+  place-items: center;
+  margin-bottom: 4px;
+}
+
+.sh-boot-circle-wrap.grow {
+  width: 158px;
+  height: 158px;
+  margin-bottom: 18px;
+  transform-origin: center center;
+  will-change: transform;
+  animation: shWelcomeGrow 4.4s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.sh-boot-svg-rings {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.sh-boot-avatar-frame {
+  position: relative;
+  width: 74%;
+  height: 74%;
+  border-radius: 50%;
+  overflow: hidden;
+  background: radial-gradient(circle at 50% 35%, #0c1626 0%, #04070c 78%);
+  border: 1px solid rgba(56, 189, 248, 0.24);
+}
+
+.sh-boot-avatar-frame::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  box-shadow: inset 0 0 22px 6px rgba(7, 11, 16, 0.88);
+  pointer-events: none;
+}
+
+.mymacos-splash-core-glow {
+  position: absolute;
+  inset: 14%;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(56, 189, 248, 0.28) 0%, rgba(129, 140, 248, 0.12) 48%, transparent 74%);
+  animation: shCoreBreathe 3.2s ease-in-out infinite;
+  pointer-events: none;
+}
+
+.mymacos-splash-apple-icon {
+  position: relative;
+  z-index: 2;
+  width: 48%;
+  height: 48%;
+  filter: drop-shadow(0 0 14px rgba(56, 189, 248, 0.45));
+  animation: shWaveFloat 3.6s ease-in-out infinite;
+}
+
+.sh-emblem-draw-ring {
+  stroke-dasharray: 314;
+  stroke-dashoffset: 314;
+  animation: shRingDraw 1.15s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.sh-emblem-orbit-cw {
+  transform-origin: 54px 54px;
+  animation: shOrbitCw 9s linear infinite;
+}
+
+.sh-emblem-orbit-ccw {
+  transform-origin: 54px 54px;
+  animation: shOrbitCcw 13s linear infinite;
+}
+
+.startup-wordmark {
+  font-size: 1.2rem;
+  font-weight: 700;
+  letter-spacing: 0.28em;
+  text-indent: 0.28em;
+  color: #e0f2fe;
+}
+
+.startup-tagline {
+  margin-top: -6px;
+  font-size: 0.88rem;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  color: #9ca8b8;
+}
+
+.startup-manifesto {
+  margin: 2px 0 4px;
+  max-width: 440px;
+  font-size: 0.9rem;
+  font-weight: 400;
+  line-height: 1.5;
+  color: #cbd5e1;
+  letter-spacing: 0.01em;
+}
+
+.sh-boot-progress-track {
+  width: min(260px, 72vw);
+  height: 3px;
+  margin-top: 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.09);
+  overflow: hidden;
+}
+
+.sh-boot-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #38bdf8 0%, #818cf8 55%, #2dd4bf 100%);
+  box-shadow: 0 0 12px rgba(56, 189, 248, 0.65);
+  transition: width 0.14s linear;
+}
+
+.startup-status-text {
+  font-size: 0.84rem;
+  color: #9ca8b8;
+  min-height: 1.3em;
+  letter-spacing: 0.01em;
+}
+
+.startup-hello-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.startup-hello-word {
+  margin: 0;
+  font-size: clamp(2.4rem, 5.2vw, 3.6rem);
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  line-height: 1.08;
+}
+
+.startup-hello-word.compact {
+  font-size: clamp(2.15rem, 4.6vw, 3.15rem);
+  letter-spacing: -0.025em;
+}
+
+.startup-typed-line {
+  color: #e0f2fe;
+  min-height: 1.24em;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+}
+
+.startup-typed-char {
+  display: inline-block;
+  background: linear-gradient(115deg, #f8fafc 0%, #bae6fd 52%, #7dd3fc 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: shCharSlipIn 0.3s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.mymacos-splash-system-name {
+  margin-top: 2px;
+  font-size: clamp(1.35rem, 3vw, 2.05rem);
+  font-weight: 600;
+  letter-spacing: 0.09em;
+  line-height: 1.2;
+}
+
+.mymacos-splash-system-char {
+  display: inline-block;
+  background: linear-gradient(110deg, #38bdf8 0%, #818cf8 56%, #2dd4bf 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: shCharSlipIn 0.32s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.startup-caret {
+  display: inline-block;
+  width: 2.5px;
+  height: 0.9em;
+  margin-left: 4px;
+  border-radius: 2px;
+  background: #7dd3fc;
+  box-shadow: 0 0 8px rgba(56, 189, 248, 0.55);
+  animation: shCaretBlink 0.78s steps(2, start) infinite;
+}
+
+.startup-caret.system-caret {
+  height: 0.85em;
+  background: #2dd4bf;
+  box-shadow: 0 0 8px rgba(45, 212, 191, 0.6);
+}
+
+.startup-caret.done {
+  animation: shCaretBlink 0.9s steps(2, start) 2 forwards;
+}
+
+.startup-flourish {
+  width: 196px;
+  height: 18px;
+  display: block;
+}
+
+.startup-flourish-path {
+  stroke-dasharray: 220;
+  stroke-dashoffset: 220;
+  animation: shFlourishDraw 0.95s cubic-bezier(0.22, 1, 0.36, 1) 0.08s forwards;
+}
+
+.mymacos-splash-skip {
+  position: fixed;
+  right: 26px;
+  bottom: 24px;
+  z-index: 5;
+  padding: 6px 14px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.04);
+  color: rgba(203, 213, 225, 0.7);
+  font-size: 0.76rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 0.18s ease, color 0.18s ease, border-color 0.18s ease;
+}
+
+.mymacos-splash-skip:hover {
+  background: rgba(255, 255, 255, 0.1);
+  border-color: rgba(255, 255, 255, 0.24);
+  color: #f8fafc;
+}
+
+.sh-word-slip {
+  animation: shWordSlipIn 0.64s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.sh-delay-1 { animation-delay: 0.1s; }
+.sh-delay-2 { animation-delay: 0.24s; }
+.sh-delay-3 { animation-delay: 0.38s; }
+
+.sh-status-slip {
+  animation: shStatusSlipIn 0.42s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.startup-content.phase-leaving > *:not(.sh-boot-circle-wrap),
+.mymacos-splash-stage.exiting .startup-content > *:not(.sh-boot-circle-wrap) {
+  animation: shWordSlipOut 0.42s cubic-bezier(0.4, 0, 0.2, 1) forwards !important;
+}
+
+@keyframes shWaveFloat {
+  0%, 100% { transform: translateY(0) scale(1); }
+  50% { transform: translateY(-2.5px) scale(1.03); }
+}
+
+@keyframes startupPhaseIn {
+  from { opacity: 0; transform: translateY(12px) scale(0.985); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes shRingDraw {
+  to { stroke-dashoffset: 0; }
+}
+
+@keyframes shFlourishDraw {
+  to { stroke-dashoffset: 0; }
+}
+
+@keyframes shOrbitCw {
+  to { transform: rotate(360deg); }
+}
+
+@keyframes shOrbitCcw {
+  to { transform: rotate(-360deg); }
+}
+
+@keyframes shCoreBreathe {
+  0%, 100% { opacity: 0.72; transform: scale(0.94); }
+  50% { opacity: 1; transform: scale(1.06); }
+}
+
+@keyframes shWelcomeGrow {
+  from { transform: scale(0.84); }
+  to { transform: scale(1.22); }
+}
+
+@keyframes shCaretBlink {
+  0%, 49% { opacity: 1; }
+  50%, 100% { opacity: 0; }
+}
+
+@keyframes shWordSlipIn {
+  from {
+    opacity: 0;
+    transform: translateY(15px);
+    filter: blur(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+    filter: blur(0);
+  }
+}
+
+@keyframes shWordSlipOut {
+  from {
+    opacity: 1;
+    transform: translateY(0);
+    filter: blur(0);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(-15px);
+    filter: blur(5px);
+  }
+}
+
+@keyframes shStatusSlipIn {
+  from {
+    opacity: 0;
+    transform: translateY(9px);
+    filter: blur(2px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+    filter: blur(0);
+  }
+}
+
+@keyframes shCharSlipIn {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+    filter: blur(2px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+    filter: blur(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sh-emblem-orbit-cw,
+  .sh-emblem-orbit-ccw,
+  .mymacos-splash-apple-icon,
+  .mymacos-splash-core-glow,
+  .sh-boot-circle-wrap.grow,
+  .startup-caret,
+  .sh-word-slip,
+  .sh-status-slip,
+  .startup-typed-char,
+  .mymacos-splash-system-char {
+    animation: none !important;
+  }
+  .sh-emblem-draw-ring,
+  .startup-flourish-path {
+    stroke-dashoffset: 0 !important;
+    animation: none !important;
+  }
+}

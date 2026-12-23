@@ -28,6 +28,7 @@ export interface SystemTelemetry {
   active_window_title: string;
   os_version: string;
   cpu_brand: string;
+  system_name?: string;
   disks: DiskInfo[];
 }
 
@@ -87,6 +88,7 @@ const MOCK_TELEMETRY: SystemTelemetry = {
   active_window_title: 'mymacOS Desktop',
   os_version: 'Windows 11 Pro (24H2)',
   cpu_brand: 'Intel Core Ultra 9',
+  system_name: 'SILENTHUNTER629',
   disks: [
     { name: 'Windows SSD', mount_point: 'C:\\', used_gb: 342, total_gb: 1000 },
   ],
@@ -136,6 +138,21 @@ const MOCK_APPS: InstalledApp[] = [
 export async function getSystemTelemetry(): Promise<SystemTelemetry> {
   if (!isTauriRuntime()) return MOCK_TELEMETRY;
   return invoke<SystemTelemetry>('get_system_telemetry');
+}
+
+export async function getSystemName(): Promise<string> {
+  if (!isTauriRuntime()) return MOCK_TELEMETRY.system_name || 'Windows PC';
+  return invoke<string>('get_system_name');
+}
+
+export async function dismissSplash(): Promise<void> {
+  if (!isTauriRuntime()) return;
+  return invoke('dismiss_splash');
+}
+
+export async function replaySplash(): Promise<void> {
+  if (!isTauriRuntime()) return;
+  return invoke('replay_splash');
 }
 
 export async function listOpenWindows(): Promise<RunningWindow[]> {
