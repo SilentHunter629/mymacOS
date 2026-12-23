@@ -901,24 +901,19 @@ mod platform {
 
     pub fn enforce_taskbar_hidden() {
         unsafe {
-            let mut rehid = false;
             if get_windows_taskbar_autohide() {
                 if SAVED_TASKBAR_AUTOHIDE.load(Ordering::SeqCst) == -1 {
                     SAVED_TASKBAR_AUTOHIDE.store(1, Ordering::SeqCst);
                 }
                 set_windows_taskbar_autohide(false);
-                rehid = true;
             }
             for_each_taskbar_hwnd(|hwnd| {
                 if IsWindowVisible(hwnd) != 0 {
                     EnableWindow(hwnd, 0);
                     ShowWindow(hwnd, SW_HIDE);
-                    rehid = true;
                 }
             });
-            if rehid {
-                reclaim_primary_work_area_bottom();
-            }
+            reclaim_primary_work_area_bottom();
         }
     }
 

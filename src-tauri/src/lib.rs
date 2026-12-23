@@ -2785,13 +2785,17 @@ pub fn run() {
             // Re-lock Menu Bar & Widgets after Explorer finishes releasing top taskbar work area
             let settle_handle = handle.clone();
             std::thread::spawn(move || {
-                std::thread::sleep(std::time::Duration::from_millis(280));
+                std::thread::sleep(std::time::Duration::from_millis(600));
                 let h2 = settle_handle.clone();
                 let _ = settle_handle.run_on_main_thread(move || {
                     let st = h2.state::<AppState>();
+                    let hide = st.config.lock().map(|c| c.taskbar_hidden).unwrap_or(true);
+                    if hide {
+                        win_shell::enforce_taskbar_hidden();
+                    }
                     position_shell_windows(&h2, &st);
-                    if st.config.lock().map(|c| c.taskbar_hidden).unwrap_or(true) {
-                        win_shell::set_taskbar_hidden(true);
+                    if hide {
+                        win_shell::enforce_taskbar_hidden();
                     }
                 });
             });
