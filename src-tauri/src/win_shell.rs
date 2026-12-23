@@ -473,7 +473,7 @@ mod platform {
             return "Terminal".to_string();
         }
         if lower.contains("mymacos") {
-            return "mymacOS".to_string();
+            return "Files".to_string();
         }
         if lower.contains("phoneexperiencehost") {
             return "Phone Link".to_string();
@@ -506,11 +506,29 @@ mod platform {
         unsafe {
             let fg = GetForegroundWindow();
             if fg.is_null() {
-                return ("Finder".to_string(), "Desktop".to_string());
+                return ("Files".to_string(), "Desktop".to_string());
             }
             let title = window_title(fg);
             let (proc_name, _) = process_info_from_hwnd(fg);
-            (friendly_app_name(&proc_name), title)
+            let app_name = if proc_name.to_lowercase().contains("mymacos") {
+                let tl = title.to_lowercase();
+                if tl.contains("messages") {
+                    "Messages".to_string()
+                } else if tl.contains("settings") {
+                    "System Settings".to_string()
+                } else if tl.contains("app store") {
+                    "App Store".to_string()
+                } else if tl.contains("safari") {
+                    "Safari".to_string()
+                } else if tl.contains("browser") {
+                    "Browser".to_string()
+                } else {
+                    "Files".to_string()
+                }
+            } else {
+                friendly_app_name(&proc_name)
+            };
+            (app_name, title)
         }
     }
 

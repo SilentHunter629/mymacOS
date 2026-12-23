@@ -185,7 +185,10 @@ export const MenuBar: React.FC<MenuBarProps> = ({
         </div>
 
         <span className="font-semibold tracking-tight truncate max-w-[160px]">
-          {telemetry?.active_app_name || 'Files'}
+          {telemetry?.active_app_name &&
+          telemetry.active_app_name.trim().toLowerCase() !== 'mymacos'
+            ? telemetry.active_app_name
+            : 'Files'}
         </span>
 
         <div className="hidden md:flex items-center gap-3 opacity-85 font-normal">

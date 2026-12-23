@@ -56,7 +56,7 @@ export const Dock: React.FC<DockProps> = ({
   onOpenSpotlight,
   onOpenSettings,
   onOpenAppStore,
-  unreadMessages = 3,
+  unreadMessages = 0,
   magnification = true,
   defaultBrowser,
 }) => {

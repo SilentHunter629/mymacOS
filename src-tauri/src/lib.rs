@@ -6,7 +6,10 @@ use std::sync::Mutex;
 use sysinfo::{Disks, System};
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::TrayIconBuilder;
-use tauri::{AppHandle, LogicalPosition, LogicalSize, Manager, RunEvent, WebviewUrl, WebviewWindowBuilder};
+use tauri::{
+    AppHandle, LogicalPosition, LogicalSize, Manager, RunEvent, WebviewBuilder, WebviewUrl,
+    WebviewWindowBuilder,
+};
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
 use win_shell::{InstalledApp, RunningWindow, StoreActionResult, StoreApp};
 
@@ -117,6 +120,18 @@ pub struct SystemTelemetry {
     pub disks: Vec<DiskInfo>,
 }
 
+const DESKTOP_USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+
+fn webview_data_dir(name: &str) -> Option<std::path::PathBuf> {
+    #[cfg(target_os = "windows")]
+    let base = std::env::var_os("APPDATA").map(std::path::PathBuf::from);
+    #[cfg(not(target_os = "windows"))]
+    let base = std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".config"));
+    let dir = base?.join("mymacOS").join("webviews").join(name);
+    let _ = std::fs::create_dir_all(&dir);
+    Some(dir)
+}
+
 pub struct AppState {
     pub config: Mutex<ShellConfig>,
     pub sys: Mutex<System>,
@@ -125,6 +140,8 @@ pub struct AppState {
     pub appbar_active: AtomicBool,
     pub volume_percent: Mutex<u8>,
     pub brightness_percent: Mutex<u8>,
+    pub active_msg_embed: Mutex<Option<String>>,
+    pub msg_embed_labels: Mutex<Vec<String>>,
 }
 
 fn apply_glass_backdrops(app: &AppHandle, dark: bool) {
@@ -285,10 +302,32 @@ fn toggle_window_by_label(app: &AppHandle, label: &str) {
     if let Some(win) = app.get_webview_window(label) {
         let visible = win.is_visible().unwrap_or(false);
         if visible {
+            if label == "messages" {
+                let st = app.state::<AppState>();
+                let labels: Vec<String> = st
+                    .msg_embed_labels
+                    .lock()
+                    .map(|g| g.clone())
+                    .unwrap_or_default();
+                for child in labels {
+                    if let Some(wv) = app.get_webview(&child) {
+                        let _ = wv.hide();
+                    }
+                }
+            }
             let _ = win.hide();
         } else {
             let _ = win.show();
             let _ = win.set_focus();
+            if label == "messages" {
+                let st = app.state::<AppState>();
+                let active = st.active_msg_embed.lock().ok().and_then(|g| g.clone());
+                if let Some(child) = active {
+                    if let Some(wv) = app.get_webview(&child) {
+                        let _ = wv.show();
+                    }
+                }
+            }
         }
     }
 }
@@ -474,15 +513,46 @@ fn hide_current_window(window: tauri::WebviewWindow) {
 }
 
 #[tauri::command]
-fn open_message_channel(
+async fn embed_message_channel(
     app: AppHandle,
+    state: tauri::State<'_, AppState>,
     channel_id: String,
     url: String,
-    title: String,
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
 ) -> Result<(), String> {
-    if let Some(existing) = app.get_webview_window(&channel_id) {
+    let parent_win = app
+        .get_window("messages")
+        .ok_or_else(|| "Messages window is not available.".to_string())?;
+
+    let safe_w = width.max(240.0);
+    let safe_h = height.max(240.0);
+    let label = format!("msg-embed-{channel_id}");
+
+    // Hide any other embedded messaging webviews inside the Messages window
+    let existing_labels: Vec<String> = state
+        .msg_embed_labels
+        .lock()
+        .map(|g| g.clone())
+        .unwrap_or_default();
+    for other in existing_labels {
+        if other != label {
+            if let Some(wv) = app.get_webview(&other) {
+                let _ = wv.hide();
+            }
+        }
+    }
+
+    if let Some(existing) = app.get_webview(&label) {
+        let _ = existing.set_position(LogicalPosition::new(x, y));
+        let _ = existing.set_size(LogicalSize::new(safe_w, safe_h));
         let _ = existing.show();
         let _ = existing.set_focus();
+        if let Ok(mut active) = state.active_msg_embed.lock() {
+            *active = Some(label);
+        }
         return Ok(());
     }
 
@@ -490,19 +560,101 @@ fn open_message_channel(
         .parse::<tauri::Url>()
         .map_err(|e| format!("Invalid messaging channel URL: {e}"))?;
 
-    WebviewWindowBuilder::new(&app, &channel_id, WebviewUrl::External(parsed))
-        .title(&title)
-        .inner_size(1040.0, 720.0)
-        .center()
-        .resizable(true)
-        .build()
-        .map_err(|e| format!("Failed to open channel window: {e}"))?;
+    let mut builder = WebviewBuilder::new(&label, WebviewUrl::External(parsed))
+        .user_agent(DESKTOP_USER_AGENT);
+    if let Some(dir) = webview_data_dir("messages-sessions") {
+        builder = builder.data_directory(dir);
+    }
+
+    parent_win
+        .add_child(
+            builder,
+            LogicalPosition::new(x, y),
+            LogicalSize::new(safe_w, safe_h),
+        )
+        .map_err(|e| format!("Failed to embed live messaging session: {e}"))?;
+
+    if let Ok(mut list) = state.msg_embed_labels.lock() {
+        if !list.contains(&label) {
+            list.push(label.clone());
+        }
+    }
+    if let Ok(mut active) = state.active_msg_embed.lock() {
+        *active = Some(label);
+    }
 
     Ok(())
 }
 
 #[tauri::command]
-fn open_browser(
+fn resize_message_embeds(
+    app: AppHandle,
+    state: tauri::State<'_, AppState>,
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+) {
+    let safe_w = width.max(240.0);
+    let safe_h = height.max(240.0);
+    let labels: Vec<String> = state
+        .msg_embed_labels
+        .lock()
+        .map(|g| g.clone())
+        .unwrap_or_default();
+    for label in labels {
+        if let Some(wv) = app.get_webview(&label) {
+            let _ = wv.set_position(LogicalPosition::new(x, y));
+            let _ = wv.set_size(LogicalSize::new(safe_w, safe_h));
+        }
+    }
+}
+
+#[tauri::command]
+fn reload_message_embed(app: AppHandle, state: tauri::State<'_, AppState>) {
+    let active = state
+        .active_msg_embed
+        .lock()
+        .ok()
+        .and_then(|g| g.clone());
+    if let Some(label) = active {
+        if let Some(wv) = app.get_webview(&label) {
+            let _ = wv.eval("window.location.reload()");
+        }
+    }
+}
+
+#[tauri::command]
+fn hide_message_embeds(app: AppHandle, state: tauri::State<'_, AppState>) {
+    let labels: Vec<String> = state
+        .msg_embed_labels
+        .lock()
+        .map(|g| g.clone())
+        .unwrap_or_default();
+    for label in labels {
+        if let Some(wv) = app.get_webview(&label) {
+            let _ = wv.hide();
+        }
+    }
+}
+
+#[tauri::command]
+async fn open_message_channel(
+    app: AppHandle,
+    _channel_id: String,
+    _url: String,
+    _title: String,
+) -> Result<(), String> {
+    // Route directly into the single unified Messages window (no separate white-screen popup!)
+    if let Some(win) = app.get_webview_window("messages") {
+        let _ = win.show();
+        let _ = win.set_focus();
+    }
+    Ok(())
+}
+
+#[tauri::command]
+async fn open_browser(
     app: AppHandle,
     state: tauri::State<'_, AppState>,
     browser: Option<String>,
@@ -517,7 +669,7 @@ fn open_browser(
         return Ok(());
     }
 
-    // Baked-in Chromium (WebView2) browser — requires zero external downloads on Windows 11
+    // Async WebView2 browser creation prevents Windows STA white-screen deadlocks
     let label = "mymacos-browser";
     if let Some(existing) = app.get_webview_window(label) {
         let _ = existing.show();
@@ -535,11 +687,17 @@ fn open_browser(
         "mymacOS Browser"
     };
 
-    WebviewWindowBuilder::new(&app, label, WebviewUrl::External(parsed))
+    let mut builder = WebviewWindowBuilder::new(&app, label, WebviewUrl::External(parsed))
         .title(win_title)
+        .user_agent(DESKTOP_USER_AGENT)
         .inner_size(1240.0, 820.0)
         .center()
-        .resizable(true)
+        .resizable(true);
+    if let Some(dir) = webview_data_dir("browser-session") {
+        builder = builder.data_directory(dir);
+    }
+
+    builder
         .build()
         .map_err(|e| format!("Failed to open baked-in browser: {e}"))?;
 
@@ -622,6 +780,8 @@ pub fn run() {
         appbar_active: AtomicBool::new(false),
         volume_percent: Mutex::new(68),
         brightness_percent: Mutex::new(84),
+        active_msg_embed: Mutex::new(None),
+        msg_embed_labels: Mutex::new(Vec::new()),
     };
 
     let app = tauri::Builder::default()
@@ -761,6 +921,10 @@ pub fn run() {
             update_shell_config,
             toggle_shell_window,
             hide_current_window,
+            embed_message_channel,
+            resize_message_embeds,
+            reload_message_embed,
+            hide_message_embeds,
             open_message_channel,
             open_browser,
             store_search_apps,

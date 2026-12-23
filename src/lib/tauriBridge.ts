@@ -221,6 +221,45 @@ export async function openMessageChannel(
   return invoke('open_message_channel', { channelId, url, title });
 }
 
+export async function embedMessageChannel(
+  channelId: string,
+  url: string,
+  x: number,
+  y: number,
+  width: number,
+  height: number
+): Promise<void> {
+  if (!isTauriRuntime()) return;
+  return invoke('embed_message_channel', {
+    channelId,
+    url,
+    x,
+    y,
+    width,
+    height,
+  });
+}
+
+export async function resizeMessageEmbeds(
+  x: number,
+  y: number,
+  width: number,
+  height: number
+): Promise<void> {
+  if (!isTauriRuntime()) return;
+  return invoke('resize_message_embeds', { x, y, width, height });
+}
+
+export async function reloadMessageEmbed(): Promise<void> {
+  if (!isTauriRuntime()) return;
+  return invoke('reload_message_embed');
+}
+
+export async function hideMessageEmbeds(): Promise<void> {
+  if (!isTauriRuntime()) return;
+  return invoke('hide_message_embeds');
+}
+
 export async function openBrowser(
   browser?: DefaultBrowser,
   url?: string
