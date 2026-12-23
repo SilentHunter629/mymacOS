@@ -4,7 +4,6 @@ import { ExternalLink, LogOut, OctagonX, RotateCcw } from 'lucide-react';
 import {
   AppStoreIcon,
   BrowserBrandIcon,
-  CodeIcon,
   FilesPrismIcon,
   GenericWindowIcon,
   GpuMonitorIcon,
@@ -45,7 +44,6 @@ const DEFAULT_PINNED_ORDER = [
   'browser',
   'app-store',
   'terminal',
-  'code',
   'gpu',
   'settings',
 ];
@@ -298,7 +296,6 @@ export const Dock: React.FC<DockProps> = ({
     const storeWin = findRunningWindow('winstore');
     const termWin =
       findRunningWindow('windowsterminal') ?? findRunningWindow('powershell');
-    const codeWin = findRunningWindow('code');
 
     return {
       files: {
@@ -372,17 +369,6 @@ export const Dock: React.FC<DockProps> = ({
         canForceStop: Boolean(termWin),
         onClick: () => launchApp('wt.exe'),
       },
-      code: {
-        id: 'code',
-        label: 'VS Code',
-        icon: <CodeIcon className="w-full h-full" />,
-        running: Boolean(codeWin),
-        draggable: true,
-        hwnd: codeWin?.hwnd,
-        processName: codeWin?.process_name || 'Code.exe',
-        canForceStop: Boolean(codeWin),
-        onClick: () => launchApp('code'),
-      },
       gpu: {
         id: 'gpu',
         label: 'Activity & RTX Monitor',
@@ -410,7 +396,7 @@ export const Dock: React.FC<DockProps> = ({
   );
 
   // Active applications right of the partition — strictly locked (not draggable/movable)
-  const pinnedProcessTokens = ['explorer', 'edge', 'chrome', 'firefox', 'windowsterminal', 'code', 'mymacos'];
+  const pinnedProcessTokens = ['explorer', 'edge', 'chrome', 'firefox', 'windowsterminal', 'mymacos'];
   const dynamicItems: DockItem[] = runningWindows
     .filter(
       (w) =>
