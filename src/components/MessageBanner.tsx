@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { listen } from '@tauri-apps/api/event';
-import { MessageCircle, X } from 'lucide-react';
+import { Bell, MessageCircle, X } from 'lucide-react';
 import {
   dismissMessageBanner,
   isTauriRuntime,
@@ -12,6 +12,7 @@ export interface IncomingMessageBannerPayload {
   platform: string;
   format_label: string;
   accent: string;
+  is_message: boolean;
 }
 
 export const MessageBanner: React.FC = () => {
@@ -51,37 +52,58 @@ export const MessageBanner: React.FC = () => {
       <div
         role="button"
         tabIndex={0}
-        onClick={() => void openMessagesFromBanner()}
+        onClick={() => void openMessagesFromBanner(banner.is_message)}
         onKeyDown={(e) => {
           if (e.key === 'Enter' || e.key === ' ') {
             e.preventDefault();
-            void openMessagesFromBanner();
+            void openMessagesFromBanner(banner.is_message);
           }
         }}
-        className="group max-w-[510px] rounded-full pl-2.5 pr-2.5 py-2 solid-panel-surface animate-glass-reveal flex items-center gap-2.5 cursor-pointer hover:brightness-110 transition-all"
-        title="Open Messages"
+        className="group max-w-[520px] rounded-full pl-2.5 pr-2.5 py-2 solid-panel-surface animate-glass-reveal flex items-center gap-2.5 cursor-pointer hover:brightness-110 transition-all"
+        title={banner.is_message ? 'Open Messages' : 'Open Notification Center'}
       >
-        {/* Platform Accent Badge */}
+        {/* App / Platform Accent Badge */}
         <span
           className="w-7 h-7 rounded-full flex items-center justify-center text-white shrink-0 shadow-sm"
           style={{ background: banner.accent || '#0a84ff' }}
         >
-          <MessageCircle className="w-3.5 h-3.5" />
+          {banner.is_message ? (
+            <MessageCircle className="w-3.5 h-3.5" />
+          ) : (
+            <Bell className="w-3.5 h-3.5" />
+          )}
         </span>
 
-        {/* Privacy-Safe Summary: User Name · Platform · Message Format (zero message text) */}
-        <div className="min-w-0 flex items-center gap-2 text-[12.5px] leading-none">
-          <span className="font-semibold truncate max-w-[135px]">{banner.sender}</span>
-          <span className="opacity-35 shrink-0">—</span>
-          <span className="opacity-80 font-medium truncate max-w-[130px]">{banner.platform}</span>
-          <span className="opacity-35 shrink-0">—</span>
-          <span
-            className="px-2.5 py-1 rounded-full text-[11.5px] font-semibold text-white shrink-0 whitespace-nowrap"
-            style={{ background: banner.accent || '#0a84ff' }}
-          >
-            {banner.format_label}
-          </span>
-        </div>
+        {banner.is_message ? (
+          /* Privacy-Safe Message Format: User Name — Platform — Format (zero message text) */
+          <div className="min-w-0 flex items-center gap-2 text-[12.5px] leading-none">
+            <span className="font-semibold truncate max-w-[135px]">{banner.sender}</span>
+            <span className="opacity-35 shrink-0">—</span>
+            <span className="opacity-80 font-medium truncate max-w-[130px]">
+              {banner.platform}
+            </span>
+            <span className="opacity-35 shrink-0">—</span>
+            <span
+              className="px-2.5 py-1 rounded-full text-[11.5px] font-semibold text-white shrink-0 whitespace-nowrap"
+              style={{ background: banner.accent || '#0a84ff' }}
+            >
+              {banner.format_label}
+            </span>
+          </div>
+        ) : (
+          /* General Windows 11 Notification Pill: App — Notification Summary */
+          <div className="min-w-0 flex items-center gap-2 text-[12.5px] leading-none">
+            <span className="font-semibold truncate max-w-[140px]">{banner.platform}</span>
+            {banner.format_label && (
+              <>
+                <span className="opacity-35 shrink-0">—</span>
+                <span className="opacity-90 truncate max-w-[260px]">
+                  {banner.format_label}
+                </span>
+              </>
+            )}
+          </div>
+        )}
 
         {/* Dismiss Button */}
         <button

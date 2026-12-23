@@ -165,6 +165,7 @@ pub struct IncomingMessageBannerPayload {
     pub platform: String,
     pub format_label: String,
     pub accent: String,
+    pub is_message: bool,
 }
 
 const MESSAGES_SIDEBAR_W: f64 = 248.0;
@@ -1470,9 +1471,15 @@ fn dismiss_message_banner(app: AppHandle, state: tauri::State<'_, AppState>) {
 async fn open_messages_from_banner(
     app: AppHandle,
     state: tauri::State<'_, AppState>,
+    is_message: Option<bool>,
 ) -> Result<(), String> {
     hide_message_banner(&app, &state);
-    open_or_toggle_messages_window(&app, false)
+    if is_message.unwrap_or(true) {
+        open_or_toggle_messages_window(&app, false)
+    } else {
+        toggle_window_by_label(&app, "notification-center");
+        Ok(())
+    }
 }
 
 #[tauri::command]
@@ -1485,6 +1492,7 @@ fn preview_message_banner(app: AppHandle, state: tauri::State<'_, AppState>) {
             platform: "Google Messages".into(),
             format_label: "1 Image".into(),
             accent: "#0a84ff".into(),
+            is_message: true,
         },
     );
 }
@@ -1599,7 +1607,9 @@ pub fn run() {
                 }
             });
 
-            // Real-time private incoming-message banner watcher (top middle, never shows message text)
+            // Real-time top-middle notification watcher:
+            // - Messages: privacy-safe "Sender — Platform — Format" (never shows message text)
+            // - General Windows 11 notifications: "App — Summary"
             let msg_watch_handle = handle.clone();
             std::thread::spawn(move || {
                 std::thread::sleep(std::time::Duration::from_millis(900));
@@ -1612,50 +1622,75 @@ pub fn run() {
                     std::thread::sleep(std::time::Duration::from_millis(1800));
                     let list = win_shell::list_windows_notifications();
                     let max_id = list.iter().map(|n| n.id).max().unwrap_or(last_seen_id);
-                    let mut fresh_msgs: Vec<WindowsNotification> = list
+                    let mut fresh: Vec<WindowsNotification> = list
                         .into_iter()
-                        .filter(|n| n.id > last_seen_id && n.is_message)
+                        .filter(|n| n.id > last_seen_id)
                         .collect();
                     if max_id > last_seen_id {
                         last_seen_id = max_id;
                     }
 
-                    if fresh_msgs.is_empty() {
+                    if fresh.is_empty() {
                         continue;
                     }
 
-                    // Sort newest last so latest sender/platform wins
-                    fresh_msgs.sort_by_key(|n| n.id);
-                    let latest = fresh_msgs.last().unwrap().clone();
+                    fresh.sort_by_key(|n| n.id);
+                    let latest = fresh.last().unwrap().clone();
                     let now_ms = now_epoch_ms();
 
-                    // Group consecutive messages from the same sender + platform arriving within 15s
-                    if now_ms.saturating_sub(last_burst_ms) <= 15_000
-                        && recent_burst
-                            .first()
-                            .map(|b| b.sender == latest.sender && b.app == latest.app)
-                            .unwrap_or(false)
-                    {
-                        for m in fresh_msgs {
-                            if m.sender == latest.sender && m.app == latest.app {
-                                recent_burst.push(m);
+                    let payload = if latest.is_message {
+                        let fresh_msgs: Vec<WindowsNotification> =
+                            fresh.into_iter().filter(|n| n.is_message).collect();
+                        if now_ms.saturating_sub(last_burst_ms) <= 15_000
+                            && recent_burst
+                                .first()
+                                .map(|b| b.sender == latest.sender && b.app == latest.app)
+                                .unwrap_or(false)
+                        {
+                            for m in fresh_msgs {
+                                if m.sender == latest.sender && m.app == latest.app {
+                                    recent_burst.push(m);
+                                }
                             }
+                        } else {
+                            recent_burst = fresh_msgs
+                                .into_iter()
+                                .filter(|m| m.sender == latest.sender && m.app == latest.app)
+                                .collect();
+                        }
+                        last_burst_ms = now_ms;
+
+                        let refs: Vec<&WindowsNotification> = recent_burst.iter().collect();
+                        let format_label = summarize_message_batch(&refs);
+                        IncomingMessageBannerPayload {
+                            sender: latest.sender,
+                            platform: latest.app,
+                            format_label,
+                            accent: latest.accent,
+                            is_message: true,
                         }
                     } else {
-                        recent_burst = fresh_msgs
-                            .into_iter()
-                            .filter(|m| m.sender == latest.sender && m.app == latest.app)
-                            .collect();
-                    }
-                    last_burst_ms = now_ms;
-
-                    let refs: Vec<&WindowsNotification> = recent_burst.iter().collect();
-                    let format_label = summarize_message_batch(&refs);
-                    let payload = IncomingMessageBannerPayload {
-                        sender: latest.sender,
-                        platform: latest.app,
-                        format_label,
-                        accent: latest.accent,
+                        recent_burst.clear();
+                        let title_clean = latest.title.trim();
+                        let body_clean = latest.body.trim();
+                        let same_as_app =
+                            title_clean.eq_ignore_ascii_case(latest.app.trim());
+                        let summary = if !same_as_app && !title_clean.is_empty() && !body_clean.is_empty() {
+                            format!("{title_clean} · {body_clean}")
+                        } else if !body_clean.is_empty() {
+                            body_clean.to_string()
+                        } else if !same_as_app && !title_clean.is_empty() {
+                            title_clean.to_string()
+                        } else {
+                            "New notification".to_string()
+                        };
+                        IncomingMessageBannerPayload {
+                            sender: latest.app.clone(),
+                            platform: latest.app,
+                            format_label: summary,
+                            accent: latest.accent,
+                            is_message: false,
+                        }
                     };
                     let st = msg_watch_handle.state::<AppState>();
                     show_incoming_message_banner(&msg_watch_handle, &st, payload);

@@ -306,9 +306,9 @@ export async function dismissMessageBanner(): Promise<void> {
   return invoke('dismiss_message_banner');
 }
 
-export async function openMessagesFromBanner(): Promise<void> {
+export async function openMessagesFromBanner(isMessage = true): Promise<void> {
   if (!isTauriRuntime()) return;
-  return invoke('open_messages_from_banner');
+  return invoke('open_messages_from_banner', { isMessage });
 }
 
 export async function previewMessageBanner(): Promise<void> {
