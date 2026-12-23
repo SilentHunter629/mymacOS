@@ -2777,6 +2777,9 @@ pub fn run() {
             }
 
             position_shell_windows(&handle, &app_state);
+            if hide_tb {
+                win_shell::enforce_taskbar_hidden();
+            }
             apply_glass_backdrops(&handle, is_dark);
 
             // Re-lock Menu Bar & Widgets after Explorer finishes releasing top taskbar work area
@@ -2787,6 +2790,9 @@ pub fn run() {
                 let _ = settle_handle.run_on_main_thread(move || {
                     let st = h2.state::<AppState>();
                     position_shell_windows(&h2, &st);
+                    if st.config.lock().map(|c| c.taskbar_hidden).unwrap_or(true) {
+                        win_shell::set_taskbar_hidden(true);
+                    }
                 });
             });
 
@@ -2918,6 +2924,10 @@ pub fn run() {
                             position_dock_window(&h_resume, !minimized);
                             position_dock_pill_window(&h_resume, minimized);
                         });
+                    }
+
+                    if st.config.lock().map(|c| c.taskbar_hidden).unwrap_or(true) {
+                        win_shell::enforce_taskbar_hidden();
                     }
 
                     // Fullscreen Game / Fullscreen Video Auto-Hide
