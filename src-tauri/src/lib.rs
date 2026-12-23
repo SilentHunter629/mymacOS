@@ -383,6 +383,7 @@ fn position_splash_window(app: &AppHandle, show: bool) {
     #[cfg(target_os = "windows")]
     if let Ok(hwnd) = splash.hwnd() {
         if show {
+            win_shell::apply_windows_glass_backdrop(hwnd.0 as isize, true, false);
             win_shell::pin_window_physical(hwnd.0 as isize, mon_x, mon_y, phys_w, phys_h, 1);
         } else {
             win_shell::set_window_visible_no_activate(hwnd.0 as isize, false);
@@ -1852,7 +1853,7 @@ pub fn run() {
             // Failsafe auto-dismiss for startup splash so it can never remain stuck on screen
             let splash_guard_handle = handle.clone();
             std::thread::spawn(move || {
-                std::thread::sleep(std::time::Duration::from_secs(15));
+                std::thread::sleep(std::time::Duration::from_secs(10));
                 let st = splash_guard_handle.state::<AppState>();
                 if st.splash_active.swap(false, Ordering::SeqCst) {
                     let h2 = splash_guard_handle.clone();
