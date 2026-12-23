@@ -332,6 +332,45 @@ fn open_message_channel(
 }
 
 #[tauri::command]
+fn open_browser(
+    app: AppHandle,
+    state: tauri::State<'_, AppState>,
+    browser: Option<String>,
+    url: Option<String>,
+) -> Result<(), String> {
+    let selected = browser.unwrap_or_else(|| state.config.lock().unwrap().default_browser.clone());
+    let target_url = url.unwrap_or_else(|| "https://www.google.com".into());
+
+    if selected != "builtin"
+        && win_shell::launch_external_browser_if_installed(&selected, Some(&target_url))
+    {
+        return Ok(());
+    }
+
+    // Baked-in Chromium (WebView2) browser — requires zero external downloads on Windows 11
+    let label = "mymacos-browser";
+    if let Some(existing) = app.get_webview_window(label) {
+        let _ = existing.show();
+        let _ = existing.set_focus();
+        return Ok(());
+    }
+
+    let parsed = target_url
+        .parse::<tauri::Url>()
+        .map_err(|e| format!("Invalid browser URL: {e}"))?;
+
+    WebviewWindowBuilder::new(&app, label, WebviewUrl::External(parsed))
+        .title("mymacOS Browser")
+        .inner_size(1240.0, 820.0)
+        .center()
+        .resizable(true)
+        .build()
+        .map_err(|e| format!("Failed to open baked-in browser: {e}"))?;
+
+    Ok(())
+}
+
+#[tauri::command]
 fn run_system_action(action: String) {
     win_shell::execute_system_action(&action);
 }
@@ -471,6 +510,7 @@ pub fn run() {
             toggle_shell_window,
             hide_current_window,
             open_message_channel,
+            open_browser,
             run_system_action,
             quit_shell,
         ])

@@ -17,6 +17,7 @@ import {
   getShellConfig,
   launchApp,
   listOpenWindows,
+  openBrowser,
   runSystemAction,
   RunningWindow,
   toggleShellWindow,
@@ -126,7 +127,7 @@ export const Dock: React.FC<DockProps> = ({
       label: activeBrowser.label,
       icon: <BrowserBrandIcon browser={browser} className="w-full h-full" />,
       running: hasProcess(activeBrowser.proc),
-      onClick: () => launchApp(activeBrowser.exe),
+      onClick: () => openBrowser(browser),
     },
     {
       id: 'terminal',

@@ -205,6 +205,17 @@ export async function openMessageChannel(
   return invoke('open_message_channel', { channelId, url, title });
 }
 
+export async function openBrowser(
+  browser?: DefaultBrowser,
+  url?: string
+): Promise<void> {
+  if (!isTauriRuntime()) {
+    window.open(url || 'https://www.google.com', '_blank', 'noopener,noreferrer');
+    return;
+  }
+  return invoke('open_browser', { browser: browser ?? null, url: url ?? null });
+}
+
 export async function runSystemAction(action: string): Promise<void> {
   if (!isTauriRuntime()) return;
   return invoke('run_system_action', { action });

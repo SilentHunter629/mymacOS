@@ -330,6 +330,37 @@ mod platform {
             .spawn();
     }
 
+    /// Launches Edge, Chrome, or Firefox if installed on Windows 11.
+    /// Returns false when "builtin" is requested or the selected browser is not installed,
+    /// allowing the caller to immediately open the baked-in WebView2 Chromium browser.
+    pub fn launch_external_browser_if_installed(browser: &str, url: Option<&str>) -> bool {
+        let target_url = url.unwrap_or("https://www.google.com");
+        let candidates: Vec<&str> = match browser {
+            "chrome" => vec![
+                "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+                "C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe",
+            ],
+            "firefox" => vec![
+                "C:\\Program Files\\Mozilla Firefox\\firefox.exe",
+                "C:\\Program Files (x86)\\Mozilla Firefox\\firefox.exe",
+            ],
+            "edge" => vec![
+                "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
+                "C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe",
+            ],
+            _ => return false,
+        };
+
+        for exe in candidates {
+            if Path::new(exe).exists() {
+                if Command::new(exe).arg(target_url).spawn().is_ok() {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
     pub fn set_brightness_wmi(percent: u8) {
         let clamped = percent.clamp(5, 100);
         let script = format!(
@@ -487,6 +518,9 @@ mod platform {
         None
     }
     pub fn launch_target(_target: &str) {}
+    pub fn launch_external_browser_if_installed(_browser: &str, _url: Option<&str>) -> bool {
+        false
+    }
     pub fn set_brightness_wmi(_percent: u8) {}
     pub fn set_volume_ps(_percent: u8) {}
     pub fn execute_system_action(_action: &str) {}
