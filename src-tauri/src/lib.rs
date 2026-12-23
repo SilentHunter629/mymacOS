@@ -169,9 +169,7 @@ fn messages_bg_color(is_dark: bool) -> Color {
 fn message_provider_url(channel_id: &str) -> &'static str {
     match channel_id {
         "whatsapp" => "https://web.whatsapp.com",
-        "telegram" => "https://web.telegram.org/a/",
         "discord" => "https://discord.com/app",
-        "beeper" => "https://chat.beeper.com",
         _ => "https://messages.google.com/web/conversations",
     }
 }

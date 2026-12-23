@@ -146,6 +146,55 @@ body,
   -webkit-backdrop-filter: blur(calc(var(--lg-blur) + 14px)) saturate(160%);
 }
 
+/* Solid opaque macOS panel surfaces (no transparent glass bleed-through over background apps) */
+.solid-panel-surface {
+  background: #14161e;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 22px 54px rgba(0, 0, 0, 0.58), 0 4px 14px rgba(0, 0, 0, 0.32);
+  color: #f8fafc;
+}
+
+.solid-panel-card {
+  background: #1e212c;
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.24);
+  color: #f8fafc;
+}
+
+.solid-panel-pill {
+  background: #292d3b;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: #f8fafc;
+}
+
+.solid-panel-pill:hover {
+  background: #34394a;
+}
+
+.theme-light .solid-panel-surface {
+  background: #eef1f6;
+  border: 1px solid rgba(15, 23, 42, 0.14);
+  box-shadow: 0 20px 50px rgba(15, 23, 42, 0.22), 0 2px 10px rgba(15, 23, 42, 0.1);
+  color: #0f172a;
+}
+
+.theme-light .solid-panel-card {
+  background: #ffffff;
+  border: 1px solid rgba(15, 23, 42, 0.1);
+  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.06);
+  color: #0f172a;
+}
+
+.theme-light .solid-panel-pill {
+  background: #e2e7f0;
+  border: 1px solid rgba(15, 23, 42, 0.12);
+  color: #0f172a;
+}
+
+.theme-light .solid-panel-pill:hover {
+  background: #d5dce8;
+}
+
 .mac-slider-wrap {
   position: relative;
   height: 24px;

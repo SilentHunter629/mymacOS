@@ -902,8 +902,8 @@ export const SettingsApp: React.FC<SettingsAppProps> = ({ onClose, onThemeChange
                 <div className="font-semibold">SMS, RCS &amp; Multi-Protocol Messaging</div>
                 <p className="opacity-70 leading-relaxed">
                   Connect Android via <strong>Google Messages (RCS &amp; SMS)</strong>, iPhone/Android via{' '}
-                  <strong>Windows Phone Link</strong>, or unify all chats via <strong>Beeper</strong>,{' '}
-                  <strong>WhatsApp</strong>, <strong>Telegram</strong>, and <strong>Discord</strong>.
+                  <strong>Windows Phone Link</strong>, or stay synced with{' '}
+                  <strong>WhatsApp</strong> and <strong>Discord</strong>.
                 </p>
                 <button
                   type="button"

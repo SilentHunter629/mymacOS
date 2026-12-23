@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
-  Bell,
   ExternalLink,
   MessageCircle,
   MessagesSquare,
@@ -14,13 +13,11 @@ import {
   getShellConfig,
   isTauriRuntime,
   launchApp,
-  listWindowsNotifications,
   messagesGoBack,
   messagesNavigate,
   messagesReload,
   messagesWindowAction,
   runSystemAction,
-  WindowsNotification,
 } from '../lib/tauriBridge';
 
 interface MessageProvider {
@@ -47,41 +44,13 @@ const MESSAGE_PROVIDERS: MessageProvider[] = [
     accent: '#25d366',
   },
   {
-    id: 'telegram',
-    label: 'Telegram',
-    subtitle: 'Cloud Messaging',
-    url: 'https://web.telegram.org/a/',
-    accent: '#2aabee',
-  },
-  {
     id: 'discord',
     label: 'Discord',
     subtitle: 'Servers, Voice & DMs',
     url: 'https://discord.com/app',
     accent: '#5865f2',
   },
-  {
-    id: 'beeper',
-    label: 'Beeper',
-    subtitle: 'All-in-One Inbox',
-    url: 'https://chat.beeper.com',
-    accent: '#8b5cf6',
-  },
 ];
-
-function isMessagingAlert(n: WindowsNotification): boolean {
-  const app = n.app.toLowerCase();
-  return (
-    app.includes('phone link') ||
-    app.includes('messages') ||
-    app.includes('whatsapp') ||
-    app.includes('telegram') ||
-    app.includes('discord') ||
-    app.includes('messenger') ||
-    app.includes('signal') ||
-    app.includes('teams')
-  );
-}
 
 interface MessagesAppProps {
   mode?: 'sidebar' | 'full';
@@ -93,7 +62,6 @@ export const MessagesApp: React.FC<MessagesAppProps> = ({ mode = 'full', onClose
   const [composeOpen, setComposeOpen] = useState<boolean>(false);
   const [newNumber, setNewNumber] = useState<string>('');
   const [newBody, setNewBody] = useState<string>('');
-  const [recentAlerts, setRecentAlerts] = useState<WindowsNotification[]>([]);
   const [navError, setNavError] = useState<string | null>(null);
 
   const isSidebarMode = mode === 'sidebar';
@@ -112,25 +80,6 @@ export const MessagesApp: React.FC<MessagesAppProps> = ({ mode = 'full', onClose
         }
       })
       .catch(() => {});
-  }, []);
-
-  // Poll live Windows 11 messaging notifications (Phone Link, Google Messages, WhatsApp, etc.)
-  useEffect(() => {
-    let active = true;
-    const pollAlerts = () => {
-      listWindowsNotifications()
-        .then((list) => {
-          if (!active) return;
-          setRecentAlerts(list.filter(isMessagingAlert).slice(0, 3));
-        })
-        .catch(() => {});
-    };
-    pollAlerts();
-    const id = window.setInterval(pollAlerts, 3500);
-    return () => {
-      active = false;
-      window.clearInterval(id);
-    };
   }, []);
 
   const handleSelectProvider = async (provider: MessageProvider) => {
@@ -322,38 +271,6 @@ export const MessagesApp: React.FC<MessagesAppProps> = ({ mode = 'full', onClose
             </button>
           );
         })}
-
-        {/* Live Windows 11 Message Notifications Strip (Real Phone Link / Chat Toasts) */}
-        {recentAlerts.length > 0 && (
-          <div className="pt-2.5">
-            <div className="px-1.5 pb-1 text-[10px] font-semibold uppercase tracking-wider opacity-50 flex items-center gap-1">
-              <Bell className="w-2.5 h-2.5" />
-              Recent Windows Alerts
-            </div>
-            <div className="space-y-1">
-              {recentAlerts.map((a) => (
-                <button
-                  key={a.id}
-                  type="button"
-                  onClick={() => void runSystemAction('phone_link')}
-                  className="w-full p-2 rounded-[10px] liquid-pill text-left space-y-0.5 cursor-pointer"
-                >
-                  <div className="text-[10.5px] font-semibold truncate flex items-center gap-1.5">
-                    <span
-                      className="w-1.5 h-1.5 rounded-full shrink-0"
-                      style={{ background: a.accent }}
-                    />
-                    <span className="truncate">{a.app}</span>
-                  </div>
-                  <div className="text-[11px] font-medium truncate opacity-90">{a.title}</div>
-                  {a.body && (
-                    <div className="text-[10.5px] opacity-65 truncate">{a.body}</div>
-                  )}
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
       </nav>
 
       {/* Native Windows 11 Phone Link Bridge + Background Sync Status */}
