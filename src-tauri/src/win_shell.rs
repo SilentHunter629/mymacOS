@@ -51,10 +51,19 @@ pub struct WindowsNotification {
     pub accent: String,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ForegroundSurface {
+    Desktop,
+    SystemOverlay,
+    ExternalApp,
+    OwnProcess(isize),
+    None,
+}
+
 #[cfg(target_os = "windows")]
 mod platform {
     use super::{
-        GpuTelemetry, InstalledApp, RunningWindow, StoreActionResult, StoreApp,
+        ForegroundSurface, GpuTelemetry, InstalledApp, RunningWindow, StoreActionResult, StoreApp,
         WindowsNotification,
     };
     use std::collections::HashMap;
@@ -65,7 +74,7 @@ mod platform {
     use std::path::Path;
     use std::process::Command;
     use std::sync::{Mutex, OnceLock};
-    use windows_sys::Win32::Foundation::{CloseHandle, FreeLibrary, BOOL, HWND, LPARAM, RECT};
+    use windows_sys::Win32::Foundation::{CloseHandle, FreeLibrary, BOOL, HWND, LPARAM, POINT, RECT};
     use windows_sys::Win32::Graphics::Dwm::{
         DwmGetWindowAttribute, DwmSetWindowAttribute, DWMSBT_TRANSIENTWINDOW, DWMWA_CLOAKED,
         DWMWA_SYSTEMBACKDROP_TYPE, DWMWA_USE_IMMERSIVE_DARK_MODE,
@@ -90,11 +99,12 @@ mod platform {
         APPBARDATA,
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        DestroyIcon, EnumWindows, FindWindowW, GetForegroundWindow, GetIconInfo, GetWindowLongW,
-        GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindowVisible,
-        SetForegroundWindow, SetWindowPos, ShowWindow, GWL_EXSTYLE, HICON, HWND_BOTTOM,
-        HWND_TOPMOST, ICONINFO, SWP_NOACTIVATE, SWP_NOZORDER, SWP_SHOWWINDOW, SW_HIDE, SW_RESTORE,
-        SW_SHOW, WS_EX_TOOLWINDOW,
+        DestroyIcon, EnumWindows, FindWindowW, GetClassNameW, GetCursorPos, GetForegroundWindow,
+        GetIconInfo, GetWindowLongW, GetWindowRect, GetWindowTextLengthW, GetWindowTextW,
+        GetWindowThreadProcessId, IsIconic, IsWindowVisible, SetForegroundWindow, SetWindowPos,
+        ShowWindow, GWL_EXSTYLE, HICON, HWND_BOTTOM, HWND_TOPMOST, ICONINFO, SWP_NOACTIVATE,
+        SWP_NOZORDER, SWP_SHOWWINDOW, SW_HIDE, SW_RESTORE, SW_SHOW, SW_SHOWNOACTIVATE,
+        WS_EX_TOOLWINDOW,
     };
 
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -346,6 +356,46 @@ mod platform {
         }
     }
 
+    pub fn set_window_visible_no_activate(hwnd_val: isize, visible: bool) {
+        if hwnd_val == 0 {
+            return;
+        }
+        let hwnd = hwnd_val as HWND;
+        unsafe {
+            ShowWindow(hwnd, if visible { SW_SHOWNOACTIVATE } else { SW_HIDE });
+        }
+    }
+
+    pub fn is_cursor_near_window(
+        hwnd_val: isize,
+        pad_x: i32,
+        pad_top: i32,
+        pad_bottom: i32,
+    ) -> bool {
+        if hwnd_val == 0 {
+            return false;
+        }
+        unsafe {
+            let mut pt = POINT { x: 0, y: 0 };
+            if GetCursorPos(&mut pt) == 0 {
+                return false;
+            }
+            let mut rect = RECT {
+                left: 0,
+                top: 0,
+                right: 0,
+                bottom: 0,
+            };
+            if GetWindowRect(hwnd_val as HWND, &mut rect) == 0 {
+                return false;
+            }
+            pt.x >= (rect.left - pad_x)
+                && pt.x <= (rect.right + pad_x)
+                && pt.y >= (rect.top - pad_top)
+                && pt.y <= (rect.bottom + pad_bottom)
+        }
+    }
+
     pub fn apply_windows_glass_backdrop(hwnd_val: isize, dark: bool, rounded: bool) {
         if hwnd_val == 0 {
             return;
@@ -538,6 +588,176 @@ mod platform {
             } else {
                 String::new()
             }
+        }
+    }
+
+    fn window_class_name(hwnd: HWND) -> String {
+        unsafe {
+            let mut buf = [0u16; 256];
+            let len = GetClassNameW(hwnd, buf.as_mut_ptr(), buf.len() as i32);
+            if len > 0 {
+                String::from_utf16_lossy(&buf[..len as usize])
+            } else {
+                String::new()
+            }
+        }
+    }
+
+    pub fn classify_foreground_window() -> ForegroundSurface {
+        unsafe {
+            let fg = GetForegroundWindow();
+            if fg.is_null() {
+                return ForegroundSurface::None;
+            }
+
+            let mut fg_pid: u32 = 0;
+            GetWindowThreadProcessId(fg, &mut fg_pid);
+            if fg_pid != 0 && fg_pid == std::process::id() {
+                return ForegroundSurface::OwnProcess(fg as isize);
+            }
+
+            let cls = window_class_name(fg);
+            if cls == "Progman" || cls == "SHELLDLL_DefView" {
+                return ForegroundSurface::Desktop;
+            }
+            if cls == "WorkerW" {
+                let (proc_name, _) = process_info_from_hwnd(fg);
+                if proc_name.eq_ignore_ascii_case("explorer.exe") {
+                    return ForegroundSurface::Desktop;
+                }
+            }
+
+            if matches!(
+                cls.as_str(),
+                "Shell_TrayWnd"
+                    | "Shell_SecondaryTrayWnd"
+                    | "MultitaskingViewFrame"
+                    | "XamlExplorerHostIslandWindow"
+                    | "NotifyIconOverflowWindow"
+                    | "TopLevelWindowForOverflowXamlIsland"
+            ) {
+                return ForegroundSurface::SystemOverlay;
+            }
+
+            if cls == "Windows.UI.Core.CoreWindow" {
+                let (proc_name, _) = process_info_from_hwnd(fg);
+                let lower = proc_name.to_lowercase();
+                if lower.contains("startmenuexperiencehost")
+                    || lower.contains("searchhost")
+                    || lower.contains("shellexperiencehost")
+                    || lower.contains("lockapp")
+                {
+                    return ForegroundSurface::SystemOverlay;
+                }
+            }
+
+            if IsWindowVisible(fg) == 0 || IsIconic(fg) != 0 {
+                return ForegroundSurface::None;
+            }
+
+            let ex_style = GetWindowLongW(fg, GWL_EXSTYLE) as u32;
+            if (ex_style & WS_EX_TOOLWINDOW) != 0 {
+                return ForegroundSurface::SystemOverlay;
+            }
+
+            let mut rect: RECT = std::mem::zeroed();
+            if GetWindowRect(fg, &mut rect) != 0 {
+                let w = rect.right - rect.left;
+                let h = rect.bottom - rect.top;
+                if w < 80 || h < 50 {
+                    return ForegroundSurface::SystemOverlay;
+                }
+            }
+
+            ForegroundSurface::ExternalApp
+        }
+    }
+
+    unsafe extern "system" fn has_app_window_proc(hwnd: HWND, lparam: LPARAM) -> BOOL {
+        if IsWindowVisible(hwnd) == 0 || IsIconic(hwnd) != 0 {
+            return 1;
+        }
+        let ex_style = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32;
+        if (ex_style & WS_EX_TOOLWINDOW) != 0 {
+            return 1;
+        }
+        let mut cloaked: u32 = 0;
+        let _ = DwmGetWindowAttribute(
+            hwnd,
+            DWMWA_CLOAKED as u32,
+            &mut cloaked as *mut u32 as *mut core::ffi::c_void,
+            std::mem::size_of::<u32>() as u32,
+        );
+        if cloaked != 0 {
+            return 1;
+        }
+
+        let mut pid: u32 = 0;
+        GetWindowThreadProcessId(hwnd, &mut pid);
+        if pid != 0 && pid == std::process::id() {
+            return 1;
+        }
+
+        let cls = window_class_name(hwnd);
+        if matches!(
+            cls.as_str(),
+            "Progman"
+                | "WorkerW"
+                | "SHELLDLL_DefView"
+                | "Shell_TrayWnd"
+                | "Shell_SecondaryTrayWnd"
+                | "MultitaskingViewFrame"
+                | "XamlExplorerHostIslandWindow"
+                | "NotifyIconOverflowWindow"
+                | "TopLevelWindowForOverflowXamlIsland"
+        ) {
+            return 1;
+        }
+
+        if cls == "Windows.UI.Core.CoreWindow" {
+            let (proc_name, _) = process_info_from_hwnd(hwnd);
+            let lower = proc_name.to_lowercase();
+            if lower.contains("startmenuexperiencehost")
+                || lower.contains("searchhost")
+                || lower.contains("shellexperiencehost")
+                || lower.contains("lockapp")
+            {
+                return 1;
+            }
+        }
+
+        let title = window_title(hwnd);
+        if title.is_empty()
+            || title == "Program Manager"
+            || title == "Windows Input Experience"
+            || title == "Microsoft Text Input Application"
+            || title.starts_with("mymacOS ")
+        {
+            return 1;
+        }
+
+        let mut rect: RECT = std::mem::zeroed();
+        if GetWindowRect(hwnd, &mut rect) != 0 {
+            let w = rect.right - rect.left;
+            let h = rect.bottom - rect.top;
+            if w < 80 || h < 50 {
+                return 1;
+            }
+        }
+
+        let found = &mut *(lparam as *mut bool);
+        *found = true;
+        0 // stop enumeration on first visible non-minimized app window
+    }
+
+    pub fn has_visible_external_app_window() -> bool {
+        unsafe {
+            let mut found = false;
+            EnumWindows(
+                Some(has_app_window_proc),
+                &mut found as *mut bool as LPARAM,
+            );
+            found
         }
     }
 
@@ -1350,7 +1570,7 @@ mod platform {
 #[cfg(not(target_os = "windows"))]
 mod platform {
     use super::{
-        GpuTelemetry, InstalledApp, RunningWindow, StoreActionResult, StoreApp,
+        ForegroundSurface, GpuTelemetry, InstalledApp, RunningWindow, StoreActionResult, StoreApp,
         WindowsNotification,
     };
 
@@ -1365,6 +1585,21 @@ mod platform {
         _height: i32,
         _z_mode: i32,
     ) {
+    }
+    pub fn set_window_visible_no_activate(_hwnd_val: isize, _visible: bool) {}
+    pub fn is_cursor_near_window(
+        _hwnd_val: isize,
+        _pad_x: i32,
+        _pad_top: i32,
+        _pad_bottom: i32,
+    ) -> bool {
+        false
+    }
+    pub fn classify_foreground_window() -> ForegroundSurface {
+        ForegroundSurface::Desktop
+    }
+    pub fn has_visible_external_app_window() -> bool {
+        false
     }
     pub fn apply_windows_glass_backdrop(_hwnd_val: isize, _dark: bool, _rounded: bool) {}
     pub fn apply_windows_rounded_frame(_hwnd_val: isize, _dark: bool) {}

@@ -43,6 +43,20 @@
         "visible": true
       },
       {
+        "label": "dock-pill",
+        "title": "mymacOS Dock Pill",
+        "url": "index.html",
+        "width": 168,
+        "height": 18,
+        "decorations": false,
+        "transparent": true,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "resizable": false,
+        "shadow": false,
+        "visible": false
+      },
+      {
         "label": "control-center",
         "title": "mymacOS Control Center",
         "url": "index.html",

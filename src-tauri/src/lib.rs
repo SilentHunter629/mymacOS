@@ -1,15 +1,15 @@
 mod win_shell;
 
 use serde::{Deserialize, Serialize};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Mutex;
 use sysinfo::{Disks, System};
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::TrayIconBuilder;
 use tauri::window::{Color, WindowBuilder};
 use tauri::{
-    AppHandle, LogicalPosition, LogicalSize, Manager, RunEvent, WebviewBuilder, WebviewUrl,
-    WebviewWindowBuilder, WindowEvent,
+    AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, RunEvent, WebviewBuilder,
+    WebviewUrl, WebviewWindowBuilder, WindowEvent,
 };
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
 use win_shell::{InstalledApp, RunningWindow, StoreActionResult, StoreApp, WindowsNotification};
@@ -26,6 +26,10 @@ fn default_glass_clarity() -> u8 {
     78
 }
 
+fn default_dock_auto_hide() -> bool {
+    true
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ShellConfig {
     pub taskbar_hidden: bool,
@@ -40,6 +44,8 @@ pub struct ShellConfig {
     pub glass_tint: String,
     #[serde(default = "default_glass_clarity")]
     pub glass_clarity: u8,
+    #[serde(default = "default_dock_auto_hide")]
+    pub dock_auto_hide: bool,
 }
 
 impl Default for ShellConfig {
@@ -54,6 +60,7 @@ impl Default for ShellConfig {
             default_browser: "edge".into(),
             glass_tint: "clear".into(),
             glass_clarity: 78,
+            dock_auto_hide: true,
         }
     }
 }
@@ -139,6 +146,10 @@ pub struct AppState {
     pub menubar_hwnd: Mutex<isize>,
     pub menubar_width: Mutex<i32>,
     pub appbar_active: AtomicBool,
+    pub dock_minimized: AtomicBool,
+    pub dock_peeking: AtomicBool,
+    pub dock_peek_until_ms: AtomicU64,
+    pub dock_anim_seq: AtomicU64,
     pub volume_percent: Mutex<u8>,
     pub brightness_percent: Mutex<u8>,
     pub active_msg_embed: Mutex<Option<String>>,
@@ -185,6 +196,273 @@ fn sync_messages_layout(app: &AppHandle) {
             (logical_w - MESSAGES_SIDEBAR_W).max(240.0),
             logical_h,
         ));
+    }
+}
+
+fn is_shell_chrome_label(label: &str) -> bool {
+    matches!(
+        label,
+        "menubar"
+            | "dock"
+            | "dock-pill"
+            | "widgets"
+            | "control-center"
+            | "notification-center"
+            | "spotlight"
+    )
+}
+
+fn has_visible_mymacos_app_window(app: &AppHandle) -> bool {
+    for (label, win) in app.windows() {
+        if is_shell_chrome_label(&label) {
+            continue;
+        }
+        let visible = win.is_visible().unwrap_or(false);
+        let minimized = win.is_minimized().unwrap_or(false);
+        if visible && !minimized {
+            return true;
+        }
+    }
+    false
+}
+
+fn position_dock_window(app: &AppHandle, show: bool) {
+    let Some(dock) = app.get_webview_window("dock") else {
+        return;
+    };
+    let monitor = dock
+        .primary_monitor()
+        .ok()
+        .flatten()
+        .or_else(|| dock.current_monitor().ok().flatten());
+
+    let (mon_x, mon_y, phys_w, phys_h, scale) = match monitor {
+        Some(m) => {
+            let pos = m.position();
+            let size = m.size();
+            (
+                pos.x,
+                pos.y,
+                size.width as i32,
+                size.height as i32,
+                m.scale_factor(),
+            )
+        }
+        None => (0, 0, 1920, 1080, 1.0),
+    };
+
+    let logical_w = phys_w as f64 / scale;
+    let dock_w = (logical_w - 40.0).min(1040.0);
+    let dock_h = 136.0;
+    let dock_w_px = (dock_w * scale).round() as i32;
+    let dock_h_px = (dock_h * scale).round() as i32;
+    let dock_x_px = mon_x + (phys_w - dock_w_px) / 2;
+    let dock_y_px = mon_y + phys_h - dock_h_px - (4.0 * scale).round() as i32;
+    let _ = dock.set_size(LogicalSize::new(dock_w, dock_h));
+    let _ = dock.set_position(LogicalPosition::new(
+        dock_x_px as f64 / scale,
+        dock_y_px as f64 / scale,
+    ));
+
+    #[cfg(target_os = "windows")]
+    if let Ok(hwnd) = dock.hwnd() {
+        if show {
+            win_shell::pin_window_physical(
+                hwnd.0 as isize,
+                dock_x_px,
+                dock_y_px,
+                dock_w_px,
+                dock_h_px,
+                1,
+            );
+        } else {
+            win_shell::set_window_visible_no_activate(hwnd.0 as isize, false);
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    let _ = show;
+}
+
+fn now_epoch_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
+
+fn position_dock_pill_window(app: &AppHandle, show: bool) {
+    let Some(pill) = app.get_webview_window("dock-pill") else {
+        return;
+    };
+    let monitor = pill
+        .primary_monitor()
+        .ok()
+        .flatten()
+        .or_else(|| pill.current_monitor().ok().flatten());
+
+    let (mon_x, mon_y, phys_w, phys_h, scale) = match monitor {
+        Some(m) => {
+            let pos = m.position();
+            let size = m.size();
+            (
+                pos.x,
+                pos.y,
+                size.width as i32,
+                size.height as i32,
+                m.scale_factor(),
+            )
+        }
+        None => (0, 0, 1920, 1080, 1.0),
+    };
+
+    let pill_w = 168.0;
+    let pill_h = 18.0;
+    let pill_w_px = (pill_w * scale).round() as i32;
+    let pill_h_px = (pill_h * scale).round() as i32;
+    let pill_x_px = mon_x + (phys_w - pill_w_px) / 2;
+    let pill_y_px = mon_y + phys_h - pill_h_px;
+
+    let _ = pill.set_size(LogicalSize::new(pill_w, pill_h));
+    let _ = pill.set_position(LogicalPosition::new(
+        pill_x_px as f64 / scale,
+        pill_y_px as f64 / scale,
+    ));
+
+    #[cfg(target_os = "windows")]
+    if let Ok(hwnd) = pill.hwnd() {
+        if show {
+            win_shell::pin_window_physical(
+                hwnd.0 as isize,
+                pill_x_px,
+                pill_y_px,
+                pill_w_px,
+                pill_h_px,
+                1,
+            );
+        } else {
+            win_shell::set_window_visible_no_activate(hwnd.0 as isize, false);
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        if show {
+            let _ = pill.show();
+        } else {
+            let _ = pill.hide();
+        }
+    }
+}
+
+fn evaluate_should_minimize_dock(app: &AppHandle, state: &AppState) -> bool {
+    let auto_hide = state
+        .config
+        .lock()
+        .map(|c| c.dock_auto_hide)
+        .unwrap_or(true);
+    if !auto_hide {
+        return false;
+    }
+
+    if state.dock_peeking.load(Ordering::SeqCst) {
+        return false;
+    }
+
+    let currently_minimized = state.dock_minimized.load(Ordering::SeqCst);
+
+    match win_shell::classify_foreground_window() {
+        win_shell::ForegroundSurface::Desktop => false,
+        win_shell::ForegroundSurface::ExternalApp => true,
+        win_shell::ForegroundSurface::OwnProcess(fg_hwnd) => {
+            #[cfg(target_os = "windows")]
+            {
+                let mut matched_label: Option<String> = None;
+                for (label, win) in app.windows() {
+                    if let Ok(h) = win.hwnd() {
+                        if (h.0 as isize) == fg_hwnd {
+                            matched_label = Some(label);
+                            break;
+                        }
+                    }
+                }
+                match matched_label.as_deref() {
+                    Some("widgets") | Some("dock") | Some("dock-pill") => false,
+                    Some("menubar")
+                    | Some("control-center")
+                    | Some("notification-center")
+                    | Some("spotlight")
+                    | None => {
+                        currently_minimized
+                            && (has_visible_mymacos_app_window(app)
+                                || win_shell::has_visible_external_app_window())
+                    }
+                    Some(_) => true,
+                }
+            }
+            #[cfg(not(target_os = "windows"))]
+            {
+                let _ = fg_hwnd;
+                currently_minimized
+            }
+        }
+        win_shell::ForegroundSurface::SystemOverlay | win_shell::ForegroundSurface::None => {
+            currently_minimized
+                && (has_visible_mymacos_app_window(app)
+                    || win_shell::has_visible_external_app_window())
+        }
+    }
+}
+
+fn apply_dock_minimized_state(app: &AppHandle, state: &AppState, minimize: bool) {
+    let prev = state.dock_minimized.swap(minimize, Ordering::SeqCst);
+    if prev == minimize {
+        return;
+    }
+
+    let seq = state.dock_anim_seq.fetch_add(1, Ordering::SeqCst) + 1;
+
+    if minimize {
+        if let Some(dock) = app.get_webview_window("dock") {
+            let _ = dock.emit("dock-visibility", false);
+        }
+        let app_clone = app.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(190));
+            let h2 = app_clone.clone();
+            let _ = app_clone.run_on_main_thread(move || {
+                let st = h2.state::<AppState>();
+                if st.dock_anim_seq.load(Ordering::SeqCst) == seq
+                    && st.dock_minimized.load(Ordering::SeqCst)
+                {
+                    if let Some(dock) = h2.get_webview_window("dock") {
+                        #[cfg(target_os = "windows")]
+                        if let Ok(hwnd) = dock.hwnd() {
+                            win_shell::set_window_visible_no_activate(hwnd.0 as isize, false);
+                        }
+                        #[cfg(not(target_os = "windows"))]
+                        {
+                            let _ = dock.hide();
+                        }
+                    }
+                    // Show the sleek, unobtrusive bottom pill so the user can pull up the Dock anytime
+                    position_dock_pill_window(&h2, true);
+                }
+            });
+        });
+    } else {
+        let app_clone = app.clone();
+        let _ = app.run_on_main_thread(move || {
+            let st = app_clone.state::<AppState>();
+            if st.dock_anim_seq.load(Ordering::SeqCst) != seq
+                || st.dock_minimized.load(Ordering::SeqCst)
+            {
+                return;
+            }
+            position_dock_pill_window(&app_clone, false);
+            position_dock_window(&app_clone, true);
+            if let Some(dock) = app_clone.get_webview_window("dock") {
+                let _ = dock.emit("dock-visibility", true);
+            }
+        });
     }
 }
 
@@ -289,23 +567,8 @@ fn position_shell_windows(app: &AppHandle, state: &AppState) {
     #[cfg(not(target_os = "windows"))]
     let _ = reserve_appbar;
 
-    if let Some(dock) = app.get_webview_window("dock") {
-        let dock_w = (logical_w - 40.0).min(1040.0);
-        let dock_h = 136.0;
-        let dock_w_px = (dock_w * scale).round() as i32;
-        let dock_h_px = (dock_h * scale).round() as i32;
-        let dock_x_px = mon_x + (phys_w - dock_w_px) / 2;
-        let dock_y_px = mon_y + phys_h - dock_h_px - (4.0 * scale).round() as i32;
-        let _ = dock.set_size(LogicalSize::new(dock_w, dock_h));
-        let _ = dock.set_position(LogicalPosition::new(
-            dock_x_px as f64 / scale,
-            dock_y_px as f64 / scale,
-        ));
-        #[cfg(target_os = "windows")]
-        if let Ok(hwnd) = dock.hwnd() {
-            win_shell::pin_window_physical(hwnd.0 as isize, dock_x_px, dock_y_px, dock_w_px, dock_h_px, 1);
-        }
-    }
+    position_dock_window(app, !state.dock_minimized.load(Ordering::SeqCst));
+    position_dock_pill_window(app, state.dock_minimized.load(Ordering::SeqCst));
 
     if let Some(cc) = app.get_webview_window("control-center") {
         let cc_w = 356.0;
@@ -638,6 +901,27 @@ fn update_shell_config(
     save_persisted_config(&config);
     *state.config.lock().unwrap() = config;
     apply_glass_backdrops(&app, is_dark);
+    let should_min = evaluate_should_minimize_dock(&app, &state);
+    apply_dock_minimized_state(&app, &state, should_min);
+}
+
+#[tauri::command]
+fn get_dock_visible(state: tauri::State<'_, AppState>) -> bool {
+    !state.dock_minimized.load(Ordering::SeqCst)
+}
+
+#[tauri::command]
+fn peek_dock(app: AppHandle, state: tauri::State<'_, AppState>, open: bool) {
+    if open {
+        state.dock_peeking.store(true, Ordering::SeqCst);
+        state
+            .dock_peek_until_ms
+            .store(now_epoch_ms().saturating_add(700), Ordering::SeqCst);
+        apply_dock_minimized_state(&app, &state, false);
+    } else if state.dock_peeking.swap(false, Ordering::SeqCst) {
+        let should_min = evaluate_should_minimize_dock(&app, &state);
+        apply_dock_minimized_state(&app, &state, should_min);
+    }
 }
 
 #[tauri::command]
@@ -865,6 +1149,10 @@ pub fn run() {
         menubar_hwnd: Mutex::new(0),
         menubar_width: Mutex::new(1920),
         appbar_active: AtomicBool::new(false),
+        dock_minimized: AtomicBool::new(false),
+        dock_peeking: AtomicBool::new(false),
+        dock_peek_until_ms: AtomicU64::new(0),
+        dock_anim_seq: AtomicU64::new(0),
         volume_percent: Mutex::new(68),
         brightness_percent: Mutex::new(84),
         active_msg_embed: Mutex::new(None),
@@ -901,6 +1189,48 @@ pub fn run() {
                     let st = h2.state::<AppState>();
                     position_shell_windows(&h2, &st);
                 });
+            });
+
+            // Auto-minimize bottom Dock whenever an app is open, show sleek bottom pill,
+            // and auto-minimize again whenever the cursor moves fully away from a popped-up Dock
+            let dock_watch_handle = handle.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_millis(450));
+                let mut outside_ticks: u8 = 0;
+                loop {
+                    let st = dock_watch_handle.state::<AppState>();
+                    if st.dock_peeking.load(Ordering::SeqCst) {
+                        let grace_until = st.dock_peek_until_ms.load(Ordering::SeqCst);
+                        if now_epoch_ms() > grace_until {
+                            #[cfg(target_os = "windows")]
+                            let cursor_near = dock_watch_handle
+                                .get_webview_window("dock")
+                                .and_then(|d| d.hwnd().ok())
+                                .map(|h| win_shell::is_cursor_near_window(h.0 as isize, 24, 18, 24))
+                                .unwrap_or(false);
+                            #[cfg(not(target_os = "windows"))]
+                            let cursor_near = true;
+
+                            if cursor_near {
+                                outside_ticks = 0;
+                            } else {
+                                outside_ticks = outside_ticks.saturating_add(1);
+                                if outside_ticks >= 2 {
+                                    outside_ticks = 0;
+                                    st.dock_peeking.store(false, Ordering::SeqCst);
+                                }
+                            }
+                        } else {
+                            outside_ticks = 0;
+                        }
+                    } else {
+                        outside_ticks = 0;
+                    }
+
+                    let should_min = evaluate_should_minimize_dock(&dock_watch_handle, &st);
+                    apply_dock_minimized_state(&dock_watch_handle, &st, should_min);
+                    std::thread::sleep(std::time::Duration::from_millis(160));
+                }
             });
 
             // Auto-hide Control Center, Notification Center & Spotlight when they lose focus
@@ -1006,6 +1336,8 @@ pub fn run() {
             set_appbar_reserved,
             get_shell_config,
             update_shell_config,
+            get_dock_visible,
+            peek_dock,
             toggle_shell_window,
             hide_current_window,
             messages_navigate,

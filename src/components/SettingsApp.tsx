@@ -746,6 +746,22 @@ export const SettingsApp: React.FC<SettingsAppProps> = ({ onClose, onThemeChange
                       {config?.appbar_reserved ? 'Active' : 'Off'}
                     </button>
                   </div>
+                  <div className="flex items-center justify-between border-t border-white/10 pt-2">
+                    <span>Auto-minimize Dock when apps are open</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (!config) return;
+                        const nextAutoHide = !(config.dock_auto_hide ?? true);
+                        saveConfig({ ...config, dock_auto_hide: nextAutoHide });
+                      }}
+                      className={`px-3 py-1 rounded-full text-[11.5px] font-semibold cursor-pointer ${
+                        (config?.dock_auto_hide ?? true) ? 'bg-[#0a84ff] text-white' : 'bg-white/12'
+                      }`}
+                    >
+                      {(config?.dock_auto_hide ?? true) ? 'On' : 'Off'}
+                    </button>
+                  </div>
                 </div>
               </div>
             )}

@@ -5,6 +5,7 @@
   "windows": [
     "menubar",
     "dock",
+    "dock-pill",
     "control-center",
     "spotlight",
     "messages",

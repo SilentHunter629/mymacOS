@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
 import { MenuBar } from './components/MenuBar';
 import { Dock } from './components/Dock';
+import { DockPill } from './components/DockPill';
 import { ControlCenter } from './components/ControlCenter';
 import { Spotlight } from './components/Spotlight';
 import { MessagesApp } from './components/MessagesApp';
@@ -84,6 +85,14 @@ export const App: React.FC = () => {
     return (
       <div className={`w-full h-full ${themeClass}`}>
         <Dock />
+      </div>
+    );
+  }
+
+  if (windowLabel === 'dock-pill') {
+    return (
+      <div className={`w-full h-full ${themeClass}`}>
+        <DockPill />
       </div>
     );
   }
@@ -262,6 +271,7 @@ export const App: React.FC = () => {
 
       <div className="h-[92px] shrink-0">
         <Dock
+          minimized={showMessages || showSettings || showAppStore}
           onOpenMessages={() => setShowMessages(true)}
           onOpenSpotlight={() => setShowSpotlight(true)}
           onOpenSettings={() => setShowSettings(true)}

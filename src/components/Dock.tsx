@@ -1,4 +1,5 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { listen } from '@tauri-apps/api/event';
 import {
   AppStoreIcon,
   BrowserBrandIcon,
@@ -16,11 +17,14 @@ import {
 import {
   DefaultBrowser,
   focusWindow,
+  getDockVisible,
   getShellConfig,
+  isTauriRuntime,
   launchApp,
   listOpenWindows,
   listWindowsNotifications,
   openBrowser,
+  peekDock,
   runSystemAction,
   RunningWindow,
   toggleShellWindow,
@@ -43,6 +47,7 @@ interface DockProps {
   unreadMessages?: number;
   magnification?: boolean;
   defaultBrowser?: DefaultBrowser;
+  minimized?: boolean;
 }
 
 const BROWSER_META: Record<DefaultBrowser, { label: string; exe: string; proc: string }> = {
@@ -60,12 +65,53 @@ export const Dock: React.FC<DockProps> = ({
   unreadMessages,
   magnification = true,
   defaultBrowser,
+  minimized = false,
 }) => {
   const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
   const [bouncingId, setBouncingId] = useState<string | null>(null);
   const [runningWindows, setRunningWindows] = useState<RunningWindow[]>([]);
   const [browser, setBrowser] = useState<DefaultBrowser>(defaultBrowser ?? 'edge');
   const [liveMsgBadge, setLiveMsgBadge] = useState<number>(0);
+  const [nativeMinimized, setNativeMinimized] = useState<boolean>(false);
+
+  const isMinimized = minimized || nativeMinimized;
+
+  useEffect(() => {
+    if (isMinimized) {
+      setHoveredIdx(null);
+    }
+  }, [isMinimized]);
+
+  useEffect(() => {
+    if (!isTauriRuntime()) return;
+    let active = true;
+    let unlisten: (() => void) | null = null;
+
+    getDockVisible()
+      .then((visible) => {
+        if (active) setNativeMinimized(!visible);
+      })
+      .catch(() => {});
+
+    listen<boolean>('dock-visibility', (event) => {
+      if (active) {
+        setNativeMinimized(!event.payload);
+      }
+    })
+      .then((fn) => {
+        if (active) {
+          unlisten = fn;
+        } else {
+          fn();
+        }
+      })
+      .catch(() => {});
+
+    return () => {
+      active = false;
+      if (unlisten) unlisten();
+    };
+  }, []);
 
   useEffect(() => {
     if (defaultBrowser) {
@@ -115,10 +161,37 @@ export const Dock: React.FC<DockProps> = ({
 
   const effectiveUnread = unreadMessages ?? liveMsgBadge;
 
+  const leaveTimerRef = useRef<number | null>(null);
+
+  const cancelLeaveTimer = () => {
+    if (leaveTimerRef.current !== null) {
+      window.clearTimeout(leaveTimerRef.current);
+      leaveTimerRef.current = null;
+    }
+  };
+
+  useEffect(() => () => cancelLeaveTimer(), []);
+
+  const handleDockMouseEnter = () => {
+    cancelLeaveTimer();
+  };
+
+  const handleDockMouseLeave = () => {
+    setHoveredIdx(null);
+    cancelLeaveTimer();
+    leaveTimerRef.current = window.setTimeout(() => {
+      void peekDock(false);
+    }, 260);
+  };
+
   const triggerBounce = (id: string, fn: () => void) => {
     setBouncingId(id);
     setTimeout(() => setBouncingId((prev) => (prev === id ? null : prev)), 700);
     fn();
+    // If the Dock was popped up from the bottom pill, let it smoothly minimize once the app opens
+    window.setTimeout(() => {
+      void peekDock(false);
+    }, 220);
   };
 
   const hasProcess = (needle: string) =>
@@ -252,8 +325,13 @@ export const Dock: React.FC<DockProps> = ({
   return (
     <div className="w-full h-full flex items-end justify-center pb-2 px-6 select-none overflow-visible">
       <div
-        className="flex items-end gap-2 px-3.5 py-1.5 rounded-[24px] liquid-glass-elevated transition-all duration-200 overflow-visible"
-        onMouseLeave={() => setHoveredIdx(null)}
+        className={`flex items-end gap-2 px-3.5 py-1.5 rounded-[24px] liquid-glass-elevated transition-all duration-200 ease-out overflow-visible ${
+          isMinimized
+            ? 'translate-y-[145px] scale-[0.94] opacity-0 pointer-events-none'
+            : 'translate-y-0 scale-100 opacity-100'
+        }`}
+        onMouseEnter={handleDockMouseEnter}
+        onMouseLeave={handleDockMouseLeave}
       >
         {allItems.map((item, idx) => {
           const scale = getScale(idx);
