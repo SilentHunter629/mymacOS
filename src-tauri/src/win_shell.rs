@@ -1767,8 +1767,19 @@ mod platform {
     }
 
     pub fn launch_target(target: &str) {
+        let trimmed = target.trim();
+        if trimmed.is_empty() {
+            return;
+        }
+        if trimmed.to_lowercase().starts_with("shell:appsfolder\\") {
+            let _ = Command::new("explorer.exe")
+                .arg(trimmed)
+                .creation_flags(CREATE_NO_WINDOW)
+                .spawn();
+            return;
+        }
         let _ = Command::new("cmd")
-            .args(["/C", "start", "", target])
+            .args(["/C", "start", "", trimmed])
             .creation_flags(CREATE_NO_WINDOW)
             .spawn();
     }
@@ -2097,11 +2108,274 @@ mod platform {
         }
     }
 
+    fn extract_xml_attr(xml: &str, attr_name: &str) -> Option<String> {
+        let needle = format!("{attr_name}=\"");
+        let start = xml.find(&needle)? + needle.len();
+        let rest = &xml[start..];
+        let end = rest.find('"')?;
+        let val = rest[..end].trim();
+        if val.is_empty() {
+            None
+        } else {
+            Some(val.to_string())
+        }
+    }
+
+    fn extract_xml_tag_text(xml: &str, tag: &str) -> Option<String> {
+        let open = format!("<{tag}>");
+        let close = format!("</{tag}>");
+        let start = xml.find(&open)? + open.len();
+        let rest = &xml[start..];
+        let end = rest.find(&close)?;
+        let val = rest[..end].trim();
+        if val.is_empty() {
+            None
+        } else {
+            Some(val.to_string())
+        }
+    }
+
+    fn resolve_appx_logo_file(install_root: &Path, rel_logo: &str) -> Option<std::path::PathBuf> {
+        let normalized = rel_logo.replace('/', "\\");
+        let direct = install_root.join(&normalized);
+        if direct.is_file() {
+            return Some(direct);
+        }
+        let parent = direct.parent()?;
+        let stem = direct.file_stem()?.to_string_lossy().to_lowercase();
+        let Ok(entries) = std::fs::read_dir(parent) else {
+            return None;
+        };
+
+        let mut best: Option<(i32, std::path::PathBuf)> = None;
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if !path.is_file() {
+                continue;
+            }
+            let ext = path
+                .extension()
+                .and_then(|e| e.to_str())
+                .map(|e| e.to_lowercase())
+                .unwrap_or_default();
+            if ext != "png" && ext != "jpg" && ext != "jpeg" {
+                continue;
+            }
+            let fname = path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .map(|n| n.to_lowercase())
+                .unwrap_or_default();
+            if !fname.starts_with(&stem) {
+                continue;
+            }
+            // Ensure stem boundary (exact match or followed by '.' / '_' / '-')
+            if let Some(next_ch) = fname.as_bytes().get(stem.len()) {
+                if !matches!(*next_ch, b'.' | b'_' | b'-') {
+                    continue;
+                }
+            }
+
+            let mut score = 50;
+            if fname.contains("contrast-") {
+                score -= 60;
+            }
+            if fname.contains("lightunplated") {
+                score -= 15;
+            }
+            if fname.contains("altform-unplated") {
+                score += 18;
+            }
+            if fname.contains("targetsize-48") || fname.contains("targetsize-64") {
+                score += 24;
+            } else if fname.contains("targetsize-32") || fname.contains("targetsize-40") {
+                score += 16;
+            } else if fname.contains("targetsize-16") || fname.contains("targetsize-20") {
+                score -= 20;
+            } else if fname.contains("scale-200") {
+                score += 22;
+            } else if fname.contains("scale-150") {
+                score += 18;
+            } else if fname.contains("scale-125") {
+                score += 14;
+            } else if fname.contains("scale-100") {
+                score += 10;
+            }
+
+            match &best {
+                Some((best_score, _)) if score <= *best_score => {}
+                _ => best = Some((score, path)),
+            }
+        }
+        best.map(|(_, p)| p)
+    }
+
+    fn extract_appx_icon_data_url(install_location: &str) -> Option<String> {
+        let loc = install_location.trim();
+        if loc.is_empty() {
+            return None;
+        }
+        let cache_key = format!("appx:{}", loc.to_lowercase());
+        let cache = ICON_CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+        if let Ok(guard) = cache.lock() {
+            if let Some(hit) = guard.get(&cache_key) {
+                return hit.clone();
+            }
+        }
+
+        let root = Path::new(loc);
+        let manifest_path = root.join("AppxManifest.xml");
+        let result = std::fs::read_to_string(&manifest_path).ok().and_then(|xml| {
+            let candidates = [
+                extract_xml_attr(&xml, "Square44x44Logo"),
+                extract_xml_attr(&xml, "Square150x150Logo"),
+                extract_xml_tag_text(&xml, "Logo"),
+            ];
+            for rel in candidates.into_iter().flatten() {
+                if let Some(img_path) = resolve_appx_logo_file(root, &rel) {
+                    if let Ok(bytes) = std::fs::read(&img_path) {
+                        if !bytes.is_empty() && bytes.len() <= 262_144 {
+                            let mime = if bytes.starts_with(b"\x89PNG") {
+                                "image/png"
+                            } else if bytes.len() >= 2 && bytes[0] == 0xFF && bytes[1] == 0xD8 {
+                                "image/jpeg"
+                            } else {
+                                continue;
+                            };
+                            return Some(format!("data:{mime};base64,{}", base64_encode(&bytes)));
+                        }
+                    }
+                }
+            }
+            None
+        });
+
+        if let Ok(mut guard) = cache.lock() {
+            guard.insert(cache_key, result.clone());
+        }
+        result
+    }
+
+    fn collect_windows_start_apps(apps: &mut Vec<InstalledApp>) {
+        let script = r#"
+$apps = @(Get-StartApps -ErrorAction SilentlyContinue | ForEach-Object {
+  [PSCustomObject]@{ n = [string]$_.Name; id = [string]$_.AppID }
+})
+$pkgs = @{}
+Get-AppxPackage -ErrorAction SilentlyContinue | ForEach-Object {
+  if ($_.PackageFamilyName -and $_.InstallLocation) {
+    $pkgs[$_.PackageFamilyName] = [string]$_.InstallLocation
+  }
+}
+[PSCustomObject]@{ apps = $apps; pkgs = $pkgs } | ConvertTo-Json -Compress -Depth 3
+"#;
+
+        let Ok(out) = Command::new("powershell")
+            .args(["-NoProfile", "-WindowStyle", "Hidden", "-Command", script])
+            .creation_flags(CREATE_NO_WINDOW)
+            .output()
+        else {
+            return;
+        };
+        if !out.status.success() {
+            return;
+        }
+        let raw = String::from_utf8_lossy(&out.stdout);
+        let Ok(val) = serde_json::from_str::<serde_json::Value>(raw.trim()) else {
+            return;
+        };
+
+        let mut pkg_map: HashMap<String, String> = HashMap::new();
+        if let Some(obj) = val.get("pkgs").and_then(|v| v.as_object()) {
+            for (k, v) in obj {
+                if let Some(loc) = v.as_str() {
+                    pkg_map.insert(k.to_lowercase(), loc.to_string());
+                }
+            }
+        }
+
+        let mut name_to_idx: HashMap<String, usize> = HashMap::new();
+        for (idx, existing) in apps.iter().enumerate() {
+            name_to_idx.insert(existing.name.to_lowercase(), idx);
+        }
+
+        let Some(arr) = val.get("apps").and_then(|v| v.as_array()) else {
+            return;
+        };
+
+        for item in arr {
+            let name = item
+                .get("n")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .trim();
+            let app_id = item
+                .get("id")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .trim();
+            if name.is_empty() || app_id.is_empty() {
+                continue;
+            }
+
+            let lower = name.to_lowercase();
+            if lower.contains("uninstall")
+                || lower.contains("readme")
+                || lower.contains("help")
+                || lower.contains("documentation")
+                || lower.contains("release notes")
+                || lower.contains("setup wizard")
+            {
+                continue;
+            }
+
+            let appx_icon = app_id
+                .split_once('!')
+                .and_then(|(family, _)| pkg_map.get(&family.to_lowercase()))
+                .and_then(|loc| extract_appx_icon_data_url(loc));
+
+            if let Some(&existing_idx) = name_to_idx.get(&lower) {
+                if apps[existing_idx].icon_data_url.is_none() && appx_icon.is_some() {
+                    apps[existing_idx].icon_data_url = appx_icon;
+                }
+                continue;
+            }
+
+            let id_lower = app_id.to_lowercase();
+            let launch_path = if id_lower.starts_with("http://")
+                || id_lower.starts_with("https://")
+                || id_lower.starts_with("steam://")
+                || id_lower.starts_with("ms-")
+            {
+                app_id.to_string()
+            } else {
+                format!("shell:AppsFolder\\{app_id}")
+            };
+
+            let icon_data_url = appx_icon.or_else(|| {
+                if Path::new(app_id).is_file() {
+                    extract_file_icon_data_url(app_id)
+                } else {
+                    None
+                }
+            });
+
+            let category = classify_app_category(name, app_id);
+            name_to_idx.insert(lower, apps.len());
+            apps.push(InstalledApp {
+                name: name.to_string(),
+                path: launch_path,
+                category,
+                icon_data_url,
+            });
+        }
+    }
+
     pub fn scan_start_menu_apps() -> Vec<InstalledApp> {
         let cache = START_MENU_CACHE.get_or_init(|| Mutex::new(None));
         if let Ok(guard) = cache.lock() {
             if let Some((ts, cached)) = guard.as_ref() {
-                if ts.elapsed() < Duration::from_secs(45) {
+                if ts.elapsed() < Duration::from_secs(90) {
                     return cached.clone();
                 }
             }
@@ -2172,6 +2446,9 @@ mod platform {
             let p = Path::new(&app_data).join("Microsoft\\Windows\\Start Menu\\Programs");
             collect_shortcuts(&p, "", &mut apps, 0);
         }
+
+        // Also index all Windows 11 StartApps (Microsoft Store / MSIX / UWP apps like Apple Music & Spotify)
+        collect_windows_start_apps(&mut apps);
 
         apps.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
         apps.dedup_by(|a, b| a.name.eq_ignore_ascii_case(&b.name));

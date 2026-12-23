@@ -26,7 +26,29 @@ interface SpotlightResult {
   title: string;
   subtitle: string;
   kind: 'math' | 'app' | 'message' | 'command' | 'web';
+  iconDataUrl?: string | null;
   run: () => void;
+}
+
+function formatAppSubtitle(app: InstalledApp): string {
+  const p = app.path || '';
+  if (p.toLowerCase().startsWith('shell:appsfolder\\')) {
+    return `${app.category} · Windows App`;
+  }
+  if (p.toLowerCase().startsWith('steam://')) {
+    return `${app.category} · Steam`;
+  }
+  return `${app.category} · ${p}`;
+}
+
+function rankAppMatch(app: InstalledApp, q: string): number {
+  const name = app.name.toLowerCase();
+  if (name === q) return 0;
+  if (name.startsWith(q)) return 1;
+  if (name.split(/[\s\-_().]+/).some((w) => w.startsWith(q))) return 2;
+  if (name.includes(q)) return 3;
+  if (app.category.toLowerCase().includes(q)) return 4;
+  return 99;
 }
 
 function tryEvaluateMath(expr: string): string | null {
@@ -62,9 +84,18 @@ export const Spotlight: React.FC<SpotlightProps> = ({
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
+    const syncApps = () => {
+      listInstalledApps().then(setApps).catch(() => {});
+      getSystemTelemetry().then(setTelemetry).catch(() => {});
+    };
     inputRef.current?.focus();
-    listInstalledApps().then(setApps).catch(() => {});
-    getSystemTelemetry().then(setTelemetry).catch(() => {});
+    syncApps();
+    const onFocus = () => {
+      inputRef.current?.focus();
+      syncApps();
+    };
+    window.addEventListener('focus', onFocus);
+    return () => window.removeEventListener('focus', onFocus);
   }, []);
 
   const dismiss = () => {
@@ -198,22 +229,35 @@ export const Spotlight: React.FC<SpotlightProps> = ({
             c.title.toLowerCase().includes(q) || c.subtitle.toLowerCase().includes(q)
         )
       : quickCommands.slice(0, 4);
-    list.push(...matchedCommands);
 
-    const matchedApps = apps
-      .filter((a) => !q || a.name.toLowerCase().includes(q))
-      .slice(0, 6)
-      .map<SpotlightResult>((app) => ({
-        id: `app-${app.path}`,
-        title: app.name,
-        subtitle: `${app.category} · ${app.path}`,
-        kind: 'app',
-        run: () => {
-          dismiss();
-          launchApp(app.path);
-        },
-      }));
-    list.push(...matchedApps);
+    const matchedApps = (
+      q
+        ? apps
+            .map((a) => ({ app: a, rank: rankAppMatch(a, q) }))
+            .filter((entry) => entry.rank < 99)
+            .sort((a, b) => a.rank - b.rank || a.app.name.localeCompare(b.app.name))
+            .slice(0, 8)
+            .map((entry) => entry.app)
+        : apps.slice(0, 5)
+    ).map<SpotlightResult>((app) => ({
+      id: `app-${app.path}`,
+      title: app.name,
+      subtitle: formatAppSubtitle(app),
+      kind: 'app',
+      iconDataUrl: app.icon_data_url,
+      run: () => {
+        dismiss();
+        launchApp(app.path);
+      },
+    }));
+
+    if (q) {
+      list.push(...matchedApps);
+      list.push(...matchedCommands);
+    } else {
+      list.push(...matchedCommands);
+      list.push(...matchedApps);
+    }
 
     if (q) {
       list.push({
@@ -228,7 +272,7 @@ export const Spotlight: React.FC<SpotlightProps> = ({
       });
     }
 
-    return list.slice(0, 8);
+    return list.slice(0, 10);
   }, [query, apps, quickCommands]);
 
   useEffect(() => {
@@ -317,13 +361,22 @@ export const Spotlight: React.FC<SpotlightProps> = ({
                 }`}
               >
                 <span
-                  className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${
+                  className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 overflow-hidden ${
                     isSelected
                       ? 'bg-white/20 border border-white/30'
                       : 'solid-panel-pill'
                   }`}
                 >
-                  {renderIcon(item.kind, isSelected)}
+                  {item.iconDataUrl ? (
+                    <img
+                      src={item.iconDataUrl}
+                      alt=""
+                      className="w-6 h-6 object-contain rounded-[5px]"
+                      draggable={false}
+                    />
+                  ) : (
+                    renderIcon(item.kind, isSelected)
+                  )}
                 </span>
                 <div className="min-w-0 flex-1">
                   <div className="text-[13.5px] font-medium truncate">{item.title}</div>

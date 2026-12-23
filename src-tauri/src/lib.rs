@@ -2543,6 +2543,11 @@ pub fn run() {
                 };
             });
 
+            // Pre-warm installed desktop + Microsoft Store apps cache so Application Search & App Fan open instantaneously
+            std::thread::spawn(|| {
+                let _ = win_shell::scan_start_menu_apps();
+            });
+
             // Background shell watcher:
             // 1. Detects Windows User Account Control (UAC) prompts (e.g., installer downloads) and
             //    immediately restores the native Windows taskbar + yields all topmost overlays so
