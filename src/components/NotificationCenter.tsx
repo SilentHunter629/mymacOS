@@ -277,7 +277,7 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({ onOpenWi
             <button
               type="button"
               onClick={() => void launchApp('outlookcal:')}
-              className="flex items-center gap-1.5 text-sky-400 hover:underline uppercase tracking-wide cursor-pointer truncate"
+              className="flex items-center gap-1.5 opacity-95 hover:underline uppercase tracking-wide cursor-pointer truncate"
               title="Open Windows Calendar"
             >
               <Calendar className="w-3.5 h-3.5 shrink-0" />
@@ -333,12 +333,12 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({ onOpenWi
                   key={i}
                   type="button"
                   onClick={() => setSelectedDay(day)}
-                  className={`relative h-6 flex flex-col items-center justify-center rounded-full tabular-nums transition-colors cursor-pointer ${
+                  className={`relative h-6 flex flex-col items-center justify-center rounded-full tabular-nums cursor-pointer ${
                     isToday
                       ? 'bg-[#0a84ff] text-white font-semibold shadow'
                       : isSelected
-                      ? 'bg-white/20 ring-1 ring-[#0a84ff] font-semibold'
-                      : 'opacity-90 hover:bg-white/10'
+                      ? 'calendar-day-pill calendar-day-pill-selected'
+                      : 'calendar-day-pill'
                   }`}
                 >
                   <span className="leading-none">{day}</span>

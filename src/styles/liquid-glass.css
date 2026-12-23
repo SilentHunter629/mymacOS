@@ -62,8 +62,9 @@
 .theme-light textarea::placeholder {
   color: rgba(15, 23, 42, 0.45) !important;
 }
-.theme-light .text-sky-300 {
-  color: #0369a1 !important;
+.theme-light .text-sky-300,
+.theme-light .text-sky-400 {
+  color: #0f172a !important;
 }
 .theme-light .text-emerald-300 {
   color: #047857 !important;
@@ -77,6 +78,42 @@
 .theme-light .bg-neutral-900 {
   background-color: rgba(15, 23, 42, 0.08) !important;
   color: #0f172a !important;
+}
+
+.calendar-day-pill {
+  border: 1.5px solid transparent;
+  transition: border-color 140ms ease, background-color 140ms ease, box-shadow 140ms ease;
+}
+
+.calendar-day-pill:hover {
+  border-color: rgba(255, 255, 255, 0.72);
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.calendar-day-pill-selected {
+  border: 1.5px solid rgba(255, 255, 255, 0.92);
+  background: rgba(255, 255, 255, 0.16);
+  font-weight: 600;
+}
+
+.theme-light .calendar-day-pill {
+  background: rgba(15, 23, 42, 0.055);
+  color: #0f172a;
+  border: 1.5px solid transparent;
+}
+
+.theme-light .calendar-day-pill:hover {
+  border-color: #000000;
+  background: rgba(15, 23, 42, 0.09);
+  box-shadow: 0 0 0 0.5px #000000;
+}
+
+.theme-light .calendar-day-pill-selected {
+  border: 1.5px solid #000000;
+  background: rgba(15, 23, 42, 0.11);
+  color: #000000;
+  font-weight: 600;
+  box-shadow: 0 0 0 0.5px #000000;
 }
 
 .dock-active-dot {
