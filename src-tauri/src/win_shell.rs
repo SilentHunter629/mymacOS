@@ -92,13 +92,13 @@ mod platform {
         CloseHandle, FreeLibrary, BOOL, HWND, INVALID_HANDLE_VALUE, LPARAM, POINT, RECT,
     };
     use windows_sys::Win32::Graphics::Dwm::{
-        DwmGetWindowAttribute, DwmSetWindowAttribute, DWMSBT_TRANSIENTWINDOW, DWMWA_CLOAKED,
-        DWMWA_SYSTEMBACKDROP_TYPE, DWMWA_USE_IMMERSIVE_DARK_MODE,
+        DwmGetWindowAttribute, DwmSetWindowAttribute, DWMSBT_TRANSIENTWINDOW, DWMWA_BORDER_COLOR,
+        DWMWA_CLOAKED, DWMWA_SYSTEMBACKDROP_TYPE, DWMWA_USE_IMMERSIVE_DARK_MODE,
         DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND, DWMWCP_ROUND,
     };
     use windows_sys::Win32::Graphics::Gdi::{
-        CreateCompatibleDC, DeleteDC, DeleteObject, GetDIBits, BITMAPINFO, BITMAPINFOHEADER,
-        BI_RGB, DIB_RGB_COLORS,
+        CreateCompatibleDC, CreateRoundRectRgn, DeleteDC, DeleteObject, GetDIBits, SetWindowRgn,
+        BITMAPINFO, BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS,
     };
     use windows_sys::Win32::System::Diagnostics::ToolHelp::{
         CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W,
@@ -553,6 +553,48 @@ mod platform {
                 &corner_val as *const i32 as *const _,
                 std::mem::size_of::<i32>() as u32,
             );
+            // Suppress Windows 11 colored accent border (DWMWA_COLOR_NONE = 0xFFFFFFFE)
+            let no_border: u32 = 0xFFFF_FFFE;
+            DwmSetWindowAttribute(
+                hwnd,
+                DWMWA_BORDER_COLOR as u32,
+                &no_border as *const u32 as *const _,
+                std::mem::size_of::<u32>() as u32,
+            );
+        }
+    }
+
+    /// Applies soft macOS-style rounded outer corners across the entire window (including child WebViews)
+    /// and removes the harsh Windows accent border. Passing radius_px <= 0 clears the region (e.g. when maximized).
+    pub fn apply_window_soft_rounded_corners(
+        hwnd_val: isize,
+        width_px: i32,
+        height_px: i32,
+        radius_px: i32,
+    ) {
+        if hwnd_val == 0 || width_px <= 0 || height_px <= 0 {
+            return;
+        }
+        let hwnd = hwnd_val as HWND;
+        unsafe {
+            let no_border: u32 = 0xFFFF_FFFE;
+            DwmSetWindowAttribute(
+                hwnd,
+                DWMWA_BORDER_COLOR as u32,
+                &no_border as *const u32 as *const _,
+                std::mem::size_of::<u32>() as u32,
+            );
+            if radius_px <= 0 {
+                SetWindowRgn(hwnd, std::ptr::null_mut(), 1);
+                return;
+            }
+            let diam = (radius_px * 2).min(width_px).min(height_px);
+            let hrgn = CreateRoundRectRgn(0, 0, width_px + 1, height_px + 1, diam, diam);
+            if !hrgn.is_null() {
+                if SetWindowRgn(hwnd, hrgn, 1) == 0 {
+                    DeleteObject(hrgn as *mut _);
+                }
+            }
         }
     }
 
@@ -2114,6 +2156,13 @@ mod platform {
     }
     pub fn apply_windows_glass_backdrop(_hwnd_val: isize, _dark: bool, _rounded: bool) {}
     pub fn apply_windows_rounded_frame(_hwnd_val: isize, _dark: bool) {}
+    pub fn apply_window_soft_rounded_corners(
+        _hwnd_val: isize,
+        _width_px: i32,
+        _height_px: i32,
+        _radius_px: i32,
+    ) {
+    }
     pub fn register_top_appbar(
         _hwnd_val: isize,
         _left: i32,

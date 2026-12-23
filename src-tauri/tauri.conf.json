@@ -40,7 +40,7 @@
         "skipTaskbar": true,
         "resizable": false,
         "shadow": false,
-        "visible": true
+        "visible": false
       },
       {
         "label": "dock-pill",
@@ -103,7 +103,7 @@
         "title": "mymacOS Control Center",
         "url": "index.html",
         "width": 356,
-        "height": 476,
+        "height": 424,
         "decorations": false,
         "transparent": true,
         "alwaysOnTop": true,

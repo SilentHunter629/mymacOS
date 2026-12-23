@@ -1,9 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
   Bluetooth,
-  Eye,
-  EyeOff,
-  LayoutPanelTop,
   MessageSquare,
   Moon,
   Sun,
@@ -14,10 +11,8 @@ import {
   getShellConfig,
   getSystemTelemetry,
   runSystemAction,
-  setAppBarReserved,
   setSystemBrightness,
   setSystemVolume,
-  setWindowsTaskbarHidden,
   ShellConfig,
   SystemTelemetry,
   toggleShellWindow,
@@ -67,22 +62,6 @@ export const ControlCenter: React.FC<ControlCenterProps> = ({
       clearInterval(id);
     };
   }, []);
-
-  const handleToggleTaskbar = async () => {
-    if (!config) return;
-    const actual = await setWindowsTaskbarHidden(!config.taskbar_hidden);
-    const updated: ShellConfig = { ...config, taskbar_hidden: actual };
-    setConfig(updated);
-    await updateShellConfig(updated);
-  };
-
-  const handleToggleAppBar = async () => {
-    if (!config) return;
-    const actual = await setAppBarReserved(!config.appbar_reserved);
-    const updated: ShellConfig = { ...config, appbar_reserved: actual };
-    setConfig(updated);
-    await updateShellConfig(updated);
-  };
 
   const handleToggleTheme = async () => {
     if (!config) return;
@@ -234,35 +213,6 @@ export const ControlCenter: React.FC<ControlCenterProps> = ({
             {Math.round(telemetry?.gpu_percent ?? 18)}% ·{' '}
             {Math.round(telemetry?.gpu_temp_c ?? 44)}°C
           </span>
-        </div>
-
-        {/* Safe Windows Shell Toggles */}
-        <div className="grid grid-cols-2 gap-2">
-          <button
-            type="button"
-            onClick={handleToggleTaskbar}
-            className={`rounded-[14px] px-2.5 py-2 text-[12px] font-medium flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
-              config?.taskbar_hidden ? 'bg-[#0a84ff] text-white' : 'liquid-pill'
-            }`}
-          >
-            {config?.taskbar_hidden ? (
-              <Eye className="w-3.5 h-3.5" />
-            ) : (
-              <EyeOff className="w-3.5 h-3.5" />
-            )}
-            {config?.taskbar_hidden ? 'Show Taskbar' : 'Hide Taskbar'}
-          </button>
-
-          <button
-            type="button"
-            onClick={handleToggleAppBar}
-            className={`rounded-[14px] px-2.5 py-2 text-[12px] font-medium flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
-              config?.appbar_reserved ? 'bg-[#0a84ff] text-white' : 'liquid-pill'
-            }`}
-          >
-            <LayoutPanelTop className="w-3.5 h-3.5" />
-            {config?.appbar_reserved ? 'AppBar On' : 'Reserve Bar'}
-          </button>
         </div>
       </div>
     </div>

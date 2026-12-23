@@ -501,6 +501,24 @@ fn sync_messages_layout(app: &AppHandle) {
             ));
         }
     }
+
+    #[cfg(target_os = "windows")]
+    if let Ok(hwnd) = win.hwnd() {
+        let maximized = !mini && win.is_maximized().unwrap_or(false);
+        let radius_px = if maximized {
+            0
+        } else if mini {
+            (22.0 * scale).round() as i32
+        } else {
+            (18.0 * scale).round() as i32
+        };
+        win_shell::apply_window_soft_rounded_corners(
+            hwnd.0 as isize,
+            inner.width as i32,
+            inner.height as i32,
+            radius_px,
+        );
+    }
 }
 
 fn set_messages_mini_mode(app: &AppHandle, state: &AppState, mini: bool) {
@@ -673,6 +691,10 @@ fn position_dock_window(app: &AppHandle, show: bool) {
         .primary_monitor()
         .ok()
         .flatten()
+        .or_else(|| {
+            app.get_webview_window("menubar")
+                .and_then(|m| m.primary_monitor().ok().flatten())
+        })
         .or_else(|| dock.current_monitor().ok().flatten());
 
     let (mon_x, mon_y, phys_w, phys_h, scale) = match monitor {
@@ -719,11 +741,25 @@ fn position_dock_window(app: &AppHandle, show: bool) {
                 1,
             );
         } else {
+            win_shell::pin_window_physical(
+                hwnd.0 as isize,
+                dock_x_px,
+                dock_y_px,
+                dock_w_px,
+                dock_h_px,
+                0,
+            );
             win_shell::set_window_visible_no_activate(hwnd.0 as isize, false);
         }
     }
     #[cfg(not(target_os = "windows"))]
-    let _ = show;
+    {
+        if show {
+            let _ = dock.show();
+        } else {
+            let _ = dock.hide();
+        }
+    }
 }
 
 fn now_epoch_ms() -> u64 {
@@ -1193,12 +1229,14 @@ fn position_shell_windows(app: &AppHandle, state: &AppState) {
     #[cfg(not(target_os = "windows"))]
     let _ = reserve_appbar;
 
-    position_dock_window(app, !state.dock_minimized.load(Ordering::SeqCst));
-    position_dock_pill_window(app, state.dock_minimized.load(Ordering::SeqCst));
+    let splash_up = state.splash_active.load(Ordering::SeqCst);
+    let minimized = state.dock_minimized.load(Ordering::SeqCst);
+    position_dock_window(app, !splash_up && !minimized);
+    position_dock_pill_window(app, !splash_up && minimized);
 
     if let Some(cc) = app.get_webview_window("control-center") {
         let cc_w = 356.0;
-        let cc_h = 476.0;
+        let cc_h = 424.0;
         let _ = cc.set_size(LogicalSize::new(cc_w, cc_h));
         let _ = cc.set_position(LogicalPosition::new(
             (mon_x as f64 / scale) + (logical_w - cc_w - 8.0).max(0.0),
@@ -1586,6 +1624,14 @@ fn dismiss_splash(app: AppHandle, state: tauri::State<'_, AppState>) {
         position_splash_window(&app_clone, false);
         if let Some(splash) = app_clone.get_webview_window("splash") {
             let _ = splash.hide();
+        }
+        let st = app_clone.state::<AppState>();
+        let should_min = evaluate_should_minimize_dock(&app_clone, &st);
+        st.dock_minimized.store(should_min, Ordering::SeqCst);
+        position_dock_window(&app_clone, !should_min);
+        position_dock_pill_window(&app_clone, should_min);
+        if let Some(dock) = app_clone.get_webview_window("dock") {
+            let _ = dock.emit("dock-visibility", !should_min);
         }
     });
 }

@@ -180,7 +180,7 @@ export const MessagesApp: React.FC<MessagesAppProps> = ({ mode = 'full', onClose
           if ((e.target as HTMLElement).closest('button')) return;
           void messagesWindowAction('drag');
         }}
-        className="w-full h-full px-3 mac-sidebar-surface border-b border-white/15 flex items-center justify-between gap-2 select-none cursor-grab active:cursor-grabbing"
+        className="w-full h-full px-3.5 solid-panel-surface border-0 border-b border-white/10 flex items-center justify-between gap-2 select-none cursor-grab active:cursor-grabbing"
         title="Drag anywhere to move floating Messages widget"
       >
         {/* Left: All 3 Interactive Traffic Lights (Close / Minimize / Expand) */}
@@ -188,7 +188,7 @@ export const MessagesApp: React.FC<MessagesAppProps> = ({ mode = 'full', onClose
           <button
             type="button"
             onClick={handleClose}
-            className="w-3 h-3 rounded-full bg-[#ff5f57] border border-black/20 hover:brightness-110 flex items-center justify-center text-[8px] font-bold text-black/70 leading-none cursor-pointer"
+            className="w-3 h-3 rounded-full bg-[#ff5f57] border border-black/15 hover:brightness-110 flex items-center justify-center text-[8px] font-bold text-black/70 leading-none cursor-pointer"
             title="Close (Hide to Background Sync)"
           >
             <span className="opacity-0 group-hover/lights:opacity-100">×</span>
@@ -196,7 +196,7 @@ export const MessagesApp: React.FC<MessagesAppProps> = ({ mode = 'full', onClose
           <button
             type="button"
             onClick={() => void messagesWindowAction('minimize_taskbar')}
-            className="w-3 h-3 rounded-full bg-[#febc2e] border border-black/20 hover:brightness-110 flex items-center justify-center text-[8px] font-bold text-black/70 leading-none cursor-pointer"
+            className="w-3 h-3 rounded-full bg-[#febc2e] border border-black/15 hover:brightness-110 flex items-center justify-center text-[8px] font-bold text-black/70 leading-none cursor-pointer"
             title="Minimize Floating Widget"
           >
             <span className="opacity-0 group-hover/lights:opacity-100">−</span>
@@ -204,15 +204,15 @@ export const MessagesApp: React.FC<MessagesAppProps> = ({ mode = 'full', onClose
           <button
             type="button"
             onClick={() => void messagesWindowAction('expand')}
-            className="w-3 h-3 rounded-full bg-[#28c840] border border-black/20 hover:brightness-110 flex items-center justify-center text-[8px] font-bold text-black/70 leading-none cursor-pointer"
+            className="w-3 h-3 rounded-full bg-[#28c840] border border-black/15 hover:brightness-110 flex items-center justify-center text-[8px] font-bold text-black/70 leading-none cursor-pointer"
             title="Expand to Full Messages"
           >
             <span className="opacity-0 group-hover/lights:opacity-100">+</span>
           </button>
         </div>
 
-        {/* Center: Quick-Switch Channel Pills (RCS / WA / DC / iMsg) */}
-        <div className="flex items-center gap-1 min-w-0">
+        {/* Center: Calm Monochrome Quick-Switch Channel Pills */}
+        <div className="flex items-center gap-1 p-0.5 rounded-full bg-black/[0.06] dark:bg-white/[0.06] min-w-0">
           {MESSAGE_PROVIDERS.map((p) => {
             const active = activeId === p.id;
             return (
@@ -220,30 +220,25 @@ export const MessagesApp: React.FC<MessagesAppProps> = ({ mode = 'full', onClose
                 key={p.id}
                 type="button"
                 onClick={() => void handleSelectProvider(p)}
-                className={`px-2 py-1 rounded-full text-[10.5px] font-semibold flex items-center gap-1 transition-all cursor-pointer ${
+                className={`px-2.5 py-0.5 rounded-full text-[10.5px] font-medium transition-all cursor-pointer ${
                   active
-                    ? 'text-white shadow-sm'
-                    : 'liquid-pill opacity-80 hover:opacity-100'
+                    ? 'bg-[#0a84ff] text-white shadow-xs'
+                    : 'opacity-70 hover:opacity-100 hover:bg-white/10'
                 }`}
-                style={active ? { background: p.accent } : undefined}
                 title={`${p.label} (${p.subtitle})`}
               >
-                <span
-                  className="w-1.5 h-1.5 rounded-full shrink-0"
-                  style={{ background: active ? '#ffffff' : p.accent }}
-                />
-                <span>{p.shortLabel}</span>
+                {p.shortLabel}
               </button>
             );
           })}
         </div>
 
-        {/* Right: Reload + Expand to Full Window */}
+        {/* Right: Quiet Reload + Expand */}
         <div className="flex items-center gap-1 shrink-0">
           <button
             type="button"
             onClick={() => void messagesReload()}
-            className="w-6 h-6 rounded-full liquid-pill flex items-center justify-center cursor-pointer"
+            className="w-6 h-6 rounded-full hover:bg-white/10 opacity-70 hover:opacity-100 flex items-center justify-center transition-colors cursor-pointer"
             title="Reload inbox"
           >
             <RefreshCw className="w-3 h-3" />
@@ -251,7 +246,7 @@ export const MessagesApp: React.FC<MessagesAppProps> = ({ mode = 'full', onClose
           <button
             type="button"
             onClick={() => void messagesWindowAction('expand')}
-            className="w-6 h-6 rounded-full liquid-pill flex items-center justify-center cursor-pointer"
+            className="w-6 h-6 rounded-full hover:bg-white/10 opacity-70 hover:opacity-100 flex items-center justify-center transition-colors cursor-pointer"
             title="Expand to Full Messages"
           >
             <Maximize2 className="w-3 h-3" />
@@ -263,7 +258,7 @@ export const MessagesApp: React.FC<MessagesAppProps> = ({ mode = 'full', onClose
 
   const sidebarContent = (
     <aside
-      className={`h-full mac-sidebar-surface border-r border-white/15 flex flex-col shrink-0 ${
+      className={`h-full solid-panel-surface border-0 border-r border-white/10 flex flex-col shrink-0 ${
         isSidebarMode ? 'w-full' : 'w-[248px]'
       }`}
     >
@@ -275,13 +270,13 @@ export const MessagesApp: React.FC<MessagesAppProps> = ({ mode = 'full', onClose
             void messagesWindowAction('drag');
           }
         }}
-        className="h-11 px-3.5 flex items-center justify-between shrink-0 cursor-default"
+        className="h-12 px-4 flex items-center justify-between shrink-0 cursor-default"
       >
         <div className="group/lights flex items-center gap-2">
           <button
             type="button"
             onClick={handleClose}
-            className="w-3 h-3 rounded-full bg-[#ff5f57] border border-black/20 hover:brightness-110 flex items-center justify-center text-[8px] font-bold text-black/70 leading-none cursor-pointer"
+            className="w-3 h-3 rounded-full bg-[#ff5f57] border border-black/15 hover:brightness-110 flex items-center justify-center text-[8px] font-bold text-black/70 leading-none cursor-pointer"
             title="Close (Hide to Background Sync)"
           >
             <span className="opacity-0 group-hover/lights:opacity-100">×</span>
@@ -289,7 +284,7 @@ export const MessagesApp: React.FC<MessagesAppProps> = ({ mode = 'full', onClose
           <button
             type="button"
             onClick={() => void messagesWindowAction('minimize')}
-            className="w-3 h-3 rounded-full bg-[#febc2e] border border-black/20 hover:brightness-110 flex items-center justify-center text-[8px] font-bold text-black/70 leading-none cursor-pointer"
+            className="w-3 h-3 rounded-full bg-[#febc2e] border border-black/15 hover:brightness-110 flex items-center justify-center text-[8px] font-bold text-black/70 leading-none cursor-pointer"
             title="Minimize to Floating Mini Widget"
           >
             <span className="opacity-0 group-hover/lights:opacity-100">−</span>
@@ -297,7 +292,7 @@ export const MessagesApp: React.FC<MessagesAppProps> = ({ mode = 'full', onClose
           <button
             type="button"
             onClick={() => void messagesWindowAction('maximize')}
-            className="w-3 h-3 rounded-full bg-[#28c840] border border-black/20 hover:brightness-110 flex items-center justify-center text-[8px] font-bold text-black/70 leading-none cursor-pointer"
+            className="w-3 h-3 rounded-full bg-[#28c840] border border-black/15 hover:brightness-110 flex items-center justify-center text-[8px] font-bold text-black/70 leading-none cursor-pointer"
             title="Maximize / Restore"
           >
             <span className="opacity-0 group-hover/lights:opacity-100">+</span>
@@ -306,7 +301,7 @@ export const MessagesApp: React.FC<MessagesAppProps> = ({ mode = 'full', onClose
         <button
           type="button"
           onClick={() => void messagesWindowAction('minimize')}
-          className="px-2 py-0.5 rounded-full liquid-pill text-[10.5px] font-medium flex items-center gap-1 opacity-85 hover:opacity-100 cursor-pointer"
+          className="px-2.5 py-1 rounded-full solid-panel-pill text-[10.5px] font-medium flex items-center gap-1 opacity-80 hover:opacity-100 transition-opacity cursor-pointer"
           title="Pop out as a small movable floating widget"
         >
           <Minimize2 className="w-2.5 h-2.5" />
@@ -314,12 +309,12 @@ export const MessagesApp: React.FC<MessagesAppProps> = ({ mode = 'full', onClose
         </button>
       </div>
 
-      {/* Live WebView Controls (Back / Reload / Open in Browser) */}
-      <div className="px-2.5 pb-2 flex items-center gap-1.5 shrink-0">
+      {/* Quiet, Low-Contrast Utility Bar */}
+      <div className="px-3 pb-2.5 flex items-center gap-1.5 shrink-0">
         <button
           type="button"
           onClick={() => void messagesGoBack()}
-          className="h-7 px-2 rounded-lg liquid-pill text-[11px] flex items-center justify-center cursor-pointer"
+          className="h-7 w-7 rounded-xl solid-panel-pill opacity-80 hover:opacity-100 flex items-center justify-center transition-opacity cursor-pointer"
           title="Back"
         >
           <ArrowLeft className="w-3.5 h-3.5" />
@@ -327,7 +322,7 @@ export const MessagesApp: React.FC<MessagesAppProps> = ({ mode = 'full', onClose
         <button
           type="button"
           onClick={() => void messagesReload()}
-          className="h-7 flex-1 rounded-lg liquid-pill text-[11px] font-medium flex items-center justify-center gap-1 cursor-pointer"
+          className="h-7 flex-1 rounded-xl solid-panel-pill text-[11px] font-medium opacity-85 hover:opacity-100 flex items-center justify-center gap-1.5 transition-opacity cursor-pointer"
           title="Reload live inbox"
         >
           <RefreshCw className="w-3 h-3" />
@@ -335,43 +330,42 @@ export const MessagesApp: React.FC<MessagesAppProps> = ({ mode = 'full', onClose
         </button>
         <button
           type="button"
+          onClick={() => setComposeOpen((prev) => !prev)}
+          className={`h-7 px-2.5 rounded-xl text-[11px] font-medium flex items-center justify-center gap-1 transition-colors cursor-pointer ${
+            composeOpen
+              ? 'bg-[#0a84ff] text-white'
+              : 'solid-panel-pill opacity-85 hover:opacity-100'
+          }`}
+          title="Quick SMS (iPhone)"
+        >
+          <Send className="w-3 h-3" />
+          SMS
+        </button>
+        <button
+          type="button"
           onClick={() => void launchApp(activeProvider.url)}
-          className="h-7 px-2.5 rounded-lg liquid-pill text-[11px] flex items-center justify-center gap-1 cursor-pointer"
+          className="h-7 w-7 rounded-xl solid-panel-pill opacity-75 hover:opacity-100 flex items-center justify-center transition-opacity cursor-pointer"
           title="Open in default browser"
         >
           <ExternalLink className="w-3 h-3" />
         </button>
       </div>
 
-      {/* Quick SMS Compose */}
-      <div className="px-2.5 pb-2 shrink-0">
-        <button
-          type="button"
-          onClick={() => setComposeOpen((prev) => !prev)}
-          className={`w-full py-1.5 px-2.5 rounded-lg text-[11.5px] font-medium flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
-            composeOpen ? 'bg-[#0a84ff] text-white' : 'liquid-pill'
-          }`}
-        >
-          <Send className="w-3 h-3" />
-          {composeOpen ? 'Close Quick SMS' : 'Quick SMS (iPhone)'}
-        </button>
-      </div>
-
       {composeOpen && (
         <form
           onSubmit={handleSendNativeSms}
-          className="mx-2.5 mb-2 p-2.5 rounded-xl liquid-pill space-y-2 text-[11.5px] shrink-0"
+          className="mx-3 mb-2.5 p-2.5 rounded-2xl solid-panel-card space-y-2 text-[11.5px] shrink-0"
         >
-          <div className="flex items-center gap-1.5 font-semibold text-[11.5px]">
-            <Phone className="w-3.5 h-3.5 text-[#30d158]" />
-            Send via iMessage / Phone Link
+          <div className="flex items-center gap-1.5 font-semibold text-[11.5px] opacity-90">
+            <Phone className="w-3.5 h-3.5 opacity-75" />
+            Quick SMS (iPhone)
           </div>
           <input
             type="tel"
             value={newNumber}
             onChange={(e) => setNewNumber(e.target.value)}
             placeholder="+1 555 234 5678"
-            className="w-full px-2.5 py-1.5 rounded-lg bg-white/10 border border-white/15 focus:outline-none focus:border-[#0a84ff] text-[11.5px]"
+            className="w-full px-2.5 py-1.5 rounded-xl bg-white/10 border border-white/12 focus:outline-none focus:border-[#0a84ff] text-[11.5px]"
             required
           />
           <textarea
@@ -379,11 +373,11 @@ export const MessagesApp: React.FC<MessagesAppProps> = ({ mode = 'full', onClose
             value={newBody}
             onChange={(e) => setNewBody(e.target.value)}
             placeholder="Message..."
-            className="w-full px-2.5 py-1.5 rounded-lg bg-white/10 border border-white/15 focus:outline-none focus:border-[#0a84ff] text-[11.5px] resize-none"
+            className="w-full px-2.5 py-1.5 rounded-xl bg-white/10 border border-white/12 focus:outline-none focus:border-[#0a84ff] text-[11.5px] resize-none"
           />
           <button
             type="submit"
-            className="w-full py-1.5 rounded-lg bg-[#0a84ff] text-white font-medium text-[11.5px] cursor-pointer"
+            className="w-full py-1.5 rounded-xl bg-[#0a84ff] text-white font-medium text-[11.5px] cursor-pointer"
           >
             Send SMS
           </button>
@@ -391,16 +385,17 @@ export const MessagesApp: React.FC<MessagesAppProps> = ({ mode = 'full', onClose
       )}
 
       {navError && (
-        <div className="mx-2.5 mb-2 px-2.5 py-1.5 rounded-lg bg-rose-500/20 border border-rose-400/30 text-[11px] shrink-0">
+        <div className="mx-3 mb-2 px-2.5 py-1.5 rounded-xl bg-rose-500/15 text-[11px] shrink-0">
           {navError}
         </div>
       )}
 
-      <div className="px-3 pt-1 pb-1 text-[10px] font-semibold uppercase tracking-wider opacity-50 shrink-0">
-        Live Synced Inboxes
+      <div className="px-4 pt-1 pb-1.5 text-[10px] font-semibold uppercase tracking-wider opacity-45 shrink-0">
+        Inboxes
       </div>
 
-      <nav className="flex-1 overflow-y-auto px-2 pb-2 space-y-0.5 text-[12.5px]">
+      {/* Calm, Monochrome-First Inbox List with Single Soft Accent */}
+      <nav className="flex-1 overflow-y-auto px-2.5 pb-2 space-y-1 text-[12.5px]">
         {MESSAGE_PROVIDERS.map((p) => {
           const active = activeId === p.id;
           return (
@@ -408,23 +403,22 @@ export const MessagesApp: React.FC<MessagesAppProps> = ({ mode = 'full', onClose
               key={p.id}
               type="button"
               onClick={() => void handleSelectProvider(p)}
-              className={`w-full px-2.5 py-2 rounded-[10px] flex items-center gap-2.5 text-left transition-colors cursor-pointer ${
-                active ? 'bg-[#0a84ff] text-white font-medium shadow-sm' : 'hover:bg-white/10'
+              className={`w-full px-2.5 py-2 rounded-[14px] flex items-center gap-2.5 text-left transition-all cursor-pointer ${
+                active
+                  ? 'solid-panel-card font-semibold'
+                  : 'opacity-80 hover:opacity-100 hover:bg-white/10'
               }`}
             >
               <span
-                className="w-6 h-6 rounded-[7px] flex items-center justify-center text-white shrink-0"
-                style={{ background: p.accent }}
+                className={`w-7 h-7 rounded-[10px] flex items-center justify-center shrink-0 transition-colors ${
+                  active ? 'bg-[#0a84ff] text-white' : 'solid-panel-pill opacity-80'
+                }`}
               >
                 <MessageCircle className="w-3.5 h-3.5" />
               </span>
               <div className="min-w-0 leading-tight">
                 <div className="truncate">{p.label}</div>
-                <div
-                  className={`text-[10.5px] truncate ${
-                    active ? 'text-white/85' : 'opacity-60'
-                  }`}
-                >
+                <div className="text-[10.5px] opacity-55 truncate font-normal">
                   {p.subtitle}
                 </div>
               </div>
@@ -433,11 +427,11 @@ export const MessagesApp: React.FC<MessagesAppProps> = ({ mode = 'full', onClose
         })}
       </nav>
 
-      {/* Background Sync Status Footer */}
-      <div className="px-3 py-2.5 border-t border-white/12 shrink-0">
-        <div className="flex items-center gap-1.5 text-[10px] opacity-65">
-          <span className="w-1.5 h-1.5 rounded-full bg-[#30d158] shrink-0" />
-          <span className="truncate">Live session stays synced in background</span>
+      {/* Subtle Background Sync Footer */}
+      <div className="px-4 py-2.5 border-t border-white/10 shrink-0">
+        <div className="flex items-center gap-1.5 text-[10px] opacity-55">
+          <span className="w-1.5 h-1.5 rounded-full bg-current opacity-60 shrink-0" />
+          <span className="truncate">Synced in background</span>
         </div>
       </div>
     </aside>
@@ -452,14 +446,11 @@ export const MessagesApp: React.FC<MessagesAppProps> = ({ mode = 'full', onClose
   // Fallback full preview mode (non-Tauri browser / mobile preview)
   return (
     <div className="w-full h-full select-none">
-      <div className="w-full h-full rounded-[12px] liquid-glass-elevated overflow-hidden flex">
+      <div className="w-full h-full rounded-[20px] solid-panel-surface overflow-hidden flex">
         {sidebarContent}
-        <section className="flex-1 mac-pane-surface flex flex-col min-w-0 items-center justify-center p-6 text-center">
+        <section className="flex-1 solid-panel-card border-0 flex flex-col min-w-0 items-center justify-center p-6 text-center">
           <div className="max-w-[380px] space-y-2.5 opacity-85 text-[12.5px]">
-            <div
-              className="w-11 h-11 rounded-2xl mx-auto flex items-center justify-center text-white shadow"
-              style={{ background: activeProvider.accent }}
-            >
+            <div className="w-11 h-11 rounded-2xl mx-auto flex items-center justify-center bg-[#0a84ff] text-white shadow">
               <MessagesSquare className="w-5 h-5" />
             </div>
             <div className="font-semibold text-[14px]">
