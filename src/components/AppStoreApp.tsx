@@ -234,8 +234,8 @@ export const AppStoreApp: React.FC<AppStoreAppProps> = ({ onClose }) => {
       : CURATED_CATALOG.filter((c) => c.category === tab);
 
   return (
-    <div className="w-full h-full p-2 select-none">
-      <div className="w-full h-full rounded-[20px] liquid-glass-elevated overflow-hidden flex">
+    <div className="w-full h-full select-none">
+      <div className="w-full h-full rounded-[12px] liquid-glass-elevated overflow-hidden flex">
         {/* Left macOS App Store Sidebar */}
         <aside className="w-[215px] mac-sidebar-surface border-r border-white/15 flex flex-col shrink-0">
           <div data-tauri-drag-region className="h-11 px-3.5 flex items-center gap-2 shrink-0">

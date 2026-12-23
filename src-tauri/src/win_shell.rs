@@ -52,7 +52,11 @@ mod platform {
     use std::process::Command;
     use std::sync::{Mutex, OnceLock};
     use windows_sys::Win32::Foundation::{CloseHandle, BOOL, HWND, LPARAM, RECT};
-    use windows_sys::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED};
+    use windows_sys::Win32::Graphics::Dwm::{
+        DwmGetWindowAttribute, DwmSetWindowAttribute, DWMSBT_TRANSIENTWINDOW, DWMWA_CLOAKED,
+        DWMWA_SYSTEMBACKDROP_TYPE, DWMWA_USE_IMMERSIVE_DARK_MODE,
+        DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND, DWMWCP_ROUND,
+    };
     use windows_sys::Win32::Graphics::Gdi::{
         CreateCompatibleDC, DeleteDC, DeleteObject, GetDIBits, BITMAPINFO, BITMAPINFOHEADER,
         BI_RGB, DIB_RGB_COLORS,
@@ -72,7 +76,8 @@ mod platform {
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         DestroyIcon, EnumWindows, FindWindowW, GetForegroundWindow, GetIconInfo, GetWindowLongW,
         GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindowVisible,
-        SetForegroundWindow, ShowWindow, GWL_EXSTYLE, HICON, ICONINFO, SW_HIDE, SW_RESTORE,
+        SetForegroundWindow, SetWindowPos, ShowWindow, GWL_EXSTYLE, HICON, HWND_BOTTOM,
+        HWND_TOPMOST, ICONINFO, SWP_NOACTIVATE, SWP_NOZORDER, SWP_SHOWWINDOW, SW_HIDE, SW_RESTORE,
         SW_SHOW, WS_EX_TOOLWINDOW,
     };
 
@@ -301,7 +306,72 @@ mod platform {
         hidden
     }
 
-    pub fn register_top_appbar(hwnd_val: isize, width: i32, height: i32) -> bool {
+    pub fn pin_window_physical(
+        hwnd_val: isize,
+        x: i32,
+        y: i32,
+        width: i32,
+        height: i32,
+        z_mode: i32,
+    ) {
+        if hwnd_val == 0 {
+            return;
+        }
+        let hwnd = hwnd_val as HWND;
+        unsafe {
+            let (insert_after, flags) = if z_mode > 0 {
+                (HWND_TOPMOST, SWP_NOACTIVATE | SWP_SHOWWINDOW)
+            } else if z_mode < 0 {
+                (HWND_BOTTOM, SWP_NOACTIVATE | SWP_SHOWWINDOW)
+            } else {
+                (std::ptr::null_mut(), SWP_NOZORDER | SWP_NOACTIVATE)
+            };
+            SetWindowPos(hwnd, insert_after, x, y, width, height, flags);
+        }
+    }
+
+    pub fn apply_windows_glass_backdrop(hwnd_val: isize, dark: bool, rounded: bool) {
+        if hwnd_val == 0 {
+            return;
+        }
+        let hwnd = hwnd_val as HWND;
+        unsafe {
+            let dark_val: i32 = if dark { 1 } else { 0 };
+            DwmSetWindowAttribute(
+                hwnd,
+                DWMWA_USE_IMMERSIVE_DARK_MODE as u32,
+                &dark_val as *const i32 as *const _,
+                std::mem::size_of::<i32>() as u32,
+            );
+            let corner_val: i32 = if rounded {
+                DWMWCP_ROUND
+            } else {
+                DWMWCP_DONOTROUND
+            };
+            DwmSetWindowAttribute(
+                hwnd,
+                DWMWA_WINDOW_CORNER_PREFERENCE as u32,
+                &corner_val as *const i32 as *const _,
+                std::mem::size_of::<i32>() as u32,
+            );
+            // Windows 11 22H2+/24H2 hardware-accelerated real-time Acrylic backdrop blur
+            let backdrop: i32 = DWMSBT_TRANSIENTWINDOW;
+            DwmSetWindowAttribute(
+                hwnd,
+                DWMWA_SYSTEMBACKDROP_TYPE as u32,
+                &backdrop as *const i32 as *const _,
+                std::mem::size_of::<i32>() as u32,
+            );
+        }
+    }
+
+    pub fn register_top_appbar(
+        hwnd_val: isize,
+        left: i32,
+        top: i32,
+        width: i32,
+        height: i32,
+    ) -> bool {
         if hwnd_val == 0 {
             return false;
         }
@@ -310,17 +380,33 @@ mod platform {
             let mut abd: APPBARDATA = std::mem::zeroed();
             abd.cbSize = std::mem::size_of::<APPBARDATA>() as u32;
             abd.hWnd = hwnd;
+            // Remove any prior registration so re-positioning never stacks offsets
+            SHAppBarMessage(ABM_REMOVE, &mut abd);
+
             abd.uEdge = ABE_TOP;
             abd.rc = RECT {
-                left: 0,
-                top: 0,
-                right: width,
-                bottom: height,
+                left,
+                top,
+                right: left + width,
+                bottom: top + height,
             };
             SHAppBarMessage(ABM_NEW, &mut abd);
             SHAppBarMessage(ABM_QUERYPOS, &mut abd);
-            abd.rc.bottom = abd.rc.top + height;
+            // Always lock pixel-flush to the monitor's exact top edge (never pushed below a top taskbar!)
+            abd.rc.left = left;
+            abd.rc.right = left + width;
+            abd.rc.top = top;
+            abd.rc.bottom = top + height;
             SHAppBarMessage(ABM_SETPOS, &mut abd);
+            SetWindowPos(
+                hwnd,
+                HWND_TOPMOST,
+                left,
+                top,
+                width,
+                height,
+                SWP_NOACTIVATE | SWP_SHOWWINDOW,
+            );
         }
         true
     }
@@ -911,7 +997,23 @@ mod platform {
     pub fn set_taskbar_hidden(hidden: bool) -> bool {
         hidden
     }
-    pub fn register_top_appbar(_hwnd_val: isize, _width: i32, _height: i32) -> bool {
+    pub fn pin_window_physical(
+        _hwnd_val: isize,
+        _x: i32,
+        _y: i32,
+        _width: i32,
+        _height: i32,
+        _z_mode: i32,
+    ) {
+    }
+    pub fn apply_windows_glass_backdrop(_hwnd_val: isize, _dark: bool, _rounded: bool) {}
+    pub fn register_top_appbar(
+        _hwnd_val: isize,
+        _left: i32,
+        _top: i32,
+        _width: i32,
+        _height: i32,
+    ) -> bool {
         true
     }
     pub fn unregister_top_appbar(_hwnd_val: isize) {}

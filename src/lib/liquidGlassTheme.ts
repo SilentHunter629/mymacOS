@@ -44,24 +44,23 @@ export function applyLiquidGlassVars(
   const isClear = tint === 'clear';
   const c = Math.max(25, Math.min(100, clarity));
 
-  // Keep glass optically refined: crisp neutral smoked/clear layer + subtle restrained pigment
+  // Keep glass optically refined on real Windows 11 Acrylic & transparent surfaces
+  const tNorm = (c - 25) / 75;
   const tintAlpha = isClear
-    ? mode === 'light'
-      ? 0.22 - (c - 25) * 0.0014
-      : 0.08 - (c - 25) * 0.0004
+    ? 0
     : mode === 'light'
-    ? 0.24 - (c - 25) * 0.0014
-    : 0.26 - (c - 25) * 0.0015;
+    ? 0.22 - tNorm * 0.08
+    : 0.26 - tNorm * 0.1;
 
   const baseAlpha =
     mode === 'light'
-      ? 0.56 - (c - 25) * 0.0024
-      : 0.44 - (c - 25) * 0.0022;
+      ? 0.88 - tNorm * 0.2
+      : 0.72 - tNorm * 0.22;
 
-  const blurPx = Math.round(22 + (100 - c) * 0.34);
+  const blurPx = Math.round(40 - tNorm * 14);
 
   root.style.setProperty('--lg-tint-rgb', rgb);
-  root.style.setProperty('--lg-tint-alpha', Math.max(0.03, tintAlpha).toFixed(3));
-  root.style.setProperty('--lg-base-alpha', Math.max(0.18, baseAlpha).toFixed(3));
+  root.style.setProperty('--lg-tint-alpha', Math.max(0, tintAlpha).toFixed(3));
+  root.style.setProperty('--lg-base-alpha', Math.max(0.36, baseAlpha).toFixed(3));
   root.style.setProperty('--lg-blur', `${blurPx}px`);
 }

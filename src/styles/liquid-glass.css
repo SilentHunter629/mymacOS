@@ -2,42 +2,81 @@
 
 :root {
   --lg-tint-rgb: 245, 248, 255;
-  --lg-tint-alpha: 0.06;
+  --lg-tint-alpha: 0.03;
   --lg-base-rgb: 16, 18, 24;
-  --lg-base-alpha: 0.32;
-  --lg-blur: 30px;
+  --lg-base-alpha: 0.62;
+  --lg-blur: 32px;
 
-  --glass-pane: rgba(18, 20, 26, 0.78);
-  --glass-tile: rgba(255, 255, 255, 0.075);
-  --glass-tile-hover: rgba(255, 255, 255, 0.13);
-  --glass-border: rgba(255, 255, 255, 0.2);
-  --glass-specular-top: rgba(255, 255, 255, 0.42);
-  --glass-specular-bottom: rgba(0, 0, 0, 0.32);
-  --glass-shadow: 0 24px 60px rgba(0, 0, 0, 0.5), 0 4px 16px rgba(0, 0, 0, 0.25);
-  --glass-text: rgba(255, 255, 255, 0.94);
-  --glass-text-muted: rgba(255, 255, 255, 0.6);
+  --glass-pane: rgba(18, 20, 26, 0.82);
+  --glass-tile: rgba(255, 255, 255, 0.08);
+  --glass-tile-hover: rgba(255, 255, 255, 0.14);
+  --glass-border: rgba(255, 255, 255, 0.18);
+  --glass-specular-top: rgba(255, 255, 255, 0.28);
+  --glass-specular-bottom: rgba(0, 0, 0, 0.34);
+  --glass-shadow: 0 22px 54px rgba(0, 0, 0, 0.48), 0 4px 14px rgba(0, 0, 0, 0.24);
+  --glass-text: rgba(255, 255, 255, 0.95);
+  --glass-text-muted: rgba(255, 255, 255, 0.65);
   --apple-blue: #0a84ff;
   --apple-green: #30d158;
-  --slider-track: rgba(0, 0, 0, 0.32);
+  --slider-track: rgba(0, 0, 0, 0.34);
   --slider-fill: rgba(255, 255, 255, 0.94);
-  --slider-icon: rgba(18, 22, 30, 0.72);
+  --slider-icon: rgba(18, 22, 30, 0.78);
 }
 
 .theme-light {
-  --lg-base-rgb: 248, 249, 252;
-  --lg-base-alpha: 0.48;
-  --glass-pane: rgba(255, 255, 255, 0.88);
-  --glass-tile: rgba(255, 255, 255, 0.56);
-  --glass-tile-hover: rgba(255, 255, 255, 0.82);
-  --glass-border: rgba(255, 255, 255, 0.76);
-  --glass-specular-top: rgba(255, 255, 255, 0.96);
+  --lg-base-rgb: 244, 246, 250;
+  --lg-base-alpha: 0.82;
+  --glass-pane: rgba(248, 250, 253, 0.9);
+  --glass-tile: rgba(15, 23, 42, 0.055);
+  --glass-tile-hover: rgba(15, 23, 42, 0.105);
+  --glass-border: rgba(15, 23, 42, 0.14);
+  --glass-specular-top: rgba(255, 255, 255, 0.92);
   --glass-specular-bottom: rgba(15, 23, 42, 0.09);
-  --glass-shadow: 0 20px 52px rgba(15, 23, 42, 0.18), 0 2px 10px rgba(15, 23, 42, 0.08);
-  --glass-text: rgba(15, 23, 42, 0.92);
-  --glass-text-muted: rgba(15, 23, 42, 0.58);
-  --slider-track: rgba(15, 23, 42, 0.12);
-  --slider-fill: rgba(255, 255, 255, 0.98);
-  --slider-icon: rgba(15, 23, 42, 0.66);
+  --glass-shadow: 0 20px 50px rgba(15, 23, 42, 0.18), 0 2px 10px rgba(15, 23, 42, 0.08);
+  --glass-text: #0f172a;
+  --glass-text-muted: rgba(15, 23, 42, 0.65);
+  --slider-track: rgba(15, 23, 42, 0.14);
+  --slider-fill: #0a84ff;
+  --slider-icon: #ffffff;
+  color: var(--glass-text);
+}
+
+/* Guarantee crisp dark-ink readability for every surface, border, input, and badge in Light Glass */
+.theme-light [class*="border-white/"] {
+  border-color: rgba(15, 23, 42, 0.14) !important;
+}
+.theme-light [class*="bg-white/6"],
+.theme-light [class*="bg-white/8"],
+.theme-light [class*="bg-white/10"],
+.theme-light [class*="bg-white/12"],
+.theme-light [class*="bg-white/15"] {
+  background-color: rgba(15, 23, 42, 0.06) !important;
+}
+.theme-light [class*="hover:bg-white/"]:hover {
+  background-color: rgba(15, 23, 42, 0.12) !important;
+}
+.theme-light [class*="text-white/"] {
+  color: rgba(15, 23, 42, 0.72) !important;
+}
+.theme-light input::placeholder,
+.theme-light textarea::placeholder {
+  color: rgba(15, 23, 42, 0.45) !important;
+}
+.theme-light .text-sky-300 {
+  color: #0369a1 !important;
+}
+.theme-light .text-emerald-300 {
+  color: #047857 !important;
+}
+.theme-light .text-rose-300 {
+  color: #be123c !important;
+}
+.theme-light .text-amber-300 {
+  color: #b45309 !important;
+}
+.theme-light .bg-neutral-900 {
+  background-color: rgba(15, 23, 42, 0.08) !important;
+  color: #0f172a !important;
 }
 
 html,
@@ -54,10 +93,10 @@ body,
   -webkit-font-smoothing: antialiased;
 }
 
-/* Authentic refined Apple Liquid Glass — razor-thin 0.5px specular edge, calm optical saturation */
+/* Authentic refined Apple Liquid Glass — razor-thin 0.5px specular edge, sleek smoked/frosted depth */
 .liquid-glass {
   background:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.12) 0%, rgba(255, 255, 255, 0.02) 100%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.06) 0%, rgba(255, 255, 255, 0.01) 100%),
     linear-gradient(0deg, rgba(var(--lg-tint-rgb), var(--lg-tint-alpha)), rgba(var(--lg-tint-rgb), var(--lg-tint-alpha))),
     rgba(var(--lg-base-rgb), var(--lg-base-alpha));
   backdrop-filter: blur(var(--lg-blur)) saturate(165%);
@@ -70,9 +109,9 @@ body,
 
 .liquid-glass-elevated {
   background:
-    linear-gradient(170deg, rgba(255, 255, 255, 0.14) 0%, rgba(255, 255, 255, 0.02) 38%, rgba(255, 255, 255, 0.05) 100%),
-    linear-gradient(0deg, rgba(var(--lg-tint-rgb), calc(var(--lg-tint-alpha) + 0.04)), rgba(var(--lg-tint-rgb), calc(var(--lg-tint-alpha) + 0.04))),
-    rgba(var(--lg-base-rgb), calc(var(--lg-base-alpha) + 0.1));
+    linear-gradient(175deg, rgba(255, 255, 255, 0.08) 0%, rgba(255, 255, 255, 0.01) 42%, rgba(255, 255, 255, 0.03) 100%),
+    linear-gradient(0deg, rgba(var(--lg-tint-rgb), calc(var(--lg-tint-alpha) + 0.03)), rgba(var(--lg-tint-rgb), calc(var(--lg-tint-alpha) + 0.03))),
+    rgba(var(--lg-base-rgb), calc(var(--lg-base-alpha) + 0.08));
   backdrop-filter: blur(calc(var(--lg-blur) + 8px)) saturate(175%);
   -webkit-backdrop-filter: blur(calc(var(--lg-blur) + 8px)) saturate(175%);
   border: 0.5px solid var(--glass-border);
@@ -85,7 +124,7 @@ body,
 .liquid-pill {
   background: var(--glass-tile);
   border: 0.5px solid var(--glass-border);
-  box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.22);
+  box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.16);
 }
 
 .liquid-pill:hover {
@@ -94,9 +133,9 @@ body,
 
 .mac-sidebar-surface {
   background:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.08) 0%, transparent 100%),
-    linear-gradient(0deg, rgba(var(--lg-tint-rgb), calc(var(--lg-tint-alpha) + 0.04)), rgba(var(--lg-tint-rgb), calc(var(--lg-tint-alpha) + 0.04))),
-    rgba(var(--lg-base-rgb), calc(var(--lg-base-alpha) + 0.16));
+    linear-gradient(180deg, rgba(255, 255, 255, 0.05) 0%, transparent 100%),
+    linear-gradient(0deg, rgba(var(--lg-tint-rgb), calc(var(--lg-tint-alpha) + 0.03)), rgba(var(--lg-tint-rgb), calc(var(--lg-tint-alpha) + 0.03))),
+    rgba(var(--lg-base-rgb), calc(var(--lg-base-alpha) + 0.12));
   backdrop-filter: blur(calc(var(--lg-blur) + 12px)) saturate(175%);
   -webkit-backdrop-filter: blur(calc(var(--lg-blur) + 12px)) saturate(175%);
 }

@@ -42,9 +42,13 @@ export const App: React.FC = () => {
         .catch(() => {});
     };
     syncGlass();
-    const id = setInterval(syncGlass, 1800);
+    const id = setInterval(syncGlass, 700);
     return () => clearInterval(id);
   }, []);
+
+  useEffect(() => {
+    document.documentElement.classList.toggle('theme-light', glassTheme === 'light');
+  }, [glassTheme]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {

@@ -84,10 +84,10 @@ export const MenuBar: React.FC<MenuBarProps> = ({
   const battPct = Math.max(8, Math.min(100, telemetry?.battery_percent ?? 92));
 
   return (
-    <div className="relative w-full h-[30px] px-3.5 flex items-center justify-between text-[13px] font-medium liquid-glass border-x-0 border-t-0 select-none">
+    <div className="relative w-full h-full px-3 flex items-center justify-between gap-2 text-[12.5px] font-medium liquid-glass border-x-0 border-t-0 select-none overflow-hidden">
       {/* Left: Crisp monochrome emblem + Active App + Native macOS Menu Items */}
-      <div className="flex items-center gap-3.5 min-w-0">
-        <div className="relative" data-mymacos-menu>
+      <div className="flex items-center gap-3 min-w-0">
+        <div className="relative shrink-0" data-mymacos-menu>
           <button
             type="button"
             onClick={() => setMenuOpen((prev) => !prev)}
@@ -185,10 +185,10 @@ export const MenuBar: React.FC<MenuBarProps> = ({
         </div>
 
         <span className="font-semibold tracking-tight truncate max-w-[160px]">
-          {telemetry?.active_app_name || 'Finder'}
+          {telemetry?.active_app_name || 'Files'}
         </span>
 
-        <div className="hidden md:flex items-center gap-3.5 opacity-88 font-normal">
+        <div className="hidden md:flex items-center gap-3 opacity-85 font-normal">
           {['File', 'Edit', 'View', 'Go', 'Window', 'Help'].map((item) => (
             <button
               key={item}
@@ -207,7 +207,7 @@ export const MenuBar: React.FC<MenuBarProps> = ({
       </div>
 
       {/* Right: Authentic monochrome SF-style status icons */}
-      <div className="flex items-center gap-3">
+      <div className="flex items-center gap-2.5 shrink-0">
         {telemetry && (
           <button
             type="button"

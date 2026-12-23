@@ -312,7 +312,7 @@ export const MessagesApp: React.FC<MessagesAppProps> = ({ onClose }) => {
 
   const bubbleClass = (msg: ChatMessage) => {
     if (!msg.fromMe) {
-      return 'bg-white/16 border border-white/20 text-white rounded-[20px] rounded-bl-md';
+      return 'liquid-pill rounded-[20px] rounded-bl-md';
     }
     if (msg.protocol === 'SMS') {
       return 'bg-gradient-to-br from-emerald-400 to-green-600 text-white rounded-[20px] rounded-br-md shadow-md';
@@ -324,8 +324,8 @@ export const MessagesApp: React.FC<MessagesAppProps> = ({ onClose }) => {
   };
 
   return (
-    <div className="w-full h-full p-2 select-none">
-      <div className="w-full h-full rounded-[26px] liquid-glass-elevated overflow-hidden flex flex-col">
+    <div className="w-full h-full select-none">
+      <div className="w-full h-full rounded-[12px] liquid-glass-elevated overflow-hidden flex flex-col">
         {/* Liquid Glass macOS Titlebar */}
         <div
           data-tauri-drag-region

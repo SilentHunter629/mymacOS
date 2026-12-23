@@ -170,8 +170,8 @@ export const SettingsApp: React.FC<SettingsAppProps> = ({ onClose, onThemeChange
   };
 
   return (
-    <div className="w-full h-full p-2 select-none">
-      <div className="w-full h-full rounded-[20px] liquid-glass-elevated overflow-hidden flex">
+    <div className="w-full h-full select-none">
+      <div className="w-full h-full rounded-[12px] liquid-glass-elevated overflow-hidden flex">
         {/* Authentic macOS System Settings Sidebar */}
         <aside className="w-[225px] mac-sidebar-surface border-r border-white/15 flex flex-col shrink-0">
           {/* Draggable Traffic Lights */}
