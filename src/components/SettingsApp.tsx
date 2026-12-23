@@ -418,7 +418,7 @@ export const SettingsApp: React.FC<SettingsAppProps> = ({ onClose, onThemeChange
                       <input
                         type="color"
                         value={
-                          config?.glass_tint?.startsWith('#') ? config.glass_tint : '#38bdf8'
+                          config?.glass_tint?.startsWith('#') ? config.glass_tint : '#5f8fb0'
                         }
                         onChange={(e) => {
                           if (!config) return;
@@ -469,7 +469,7 @@ export const SettingsApp: React.FC<SettingsAppProps> = ({ onClose, onThemeChange
 
                   <div className="pt-1 space-y-1.5">
                     <div className="flex justify-between text-[12px]">
-                      <span className="opacity-75">Optical Clarity / Refraction</span>
+                      <span className="opacity-75">Glass Translucency</span>
                       <span className="font-mono opacity-75">{config?.glass_clarity ?? 78}%</span>
                     </div>
                     <div className="mac-slider-wrap">
@@ -517,11 +517,12 @@ export const SettingsApp: React.FC<SettingsAppProps> = ({ onClose, onThemeChange
                 {/* Default Browser */}
                 <div className="rounded-2xl p-3.5 liquid-pill space-y-2">
                   <div className="font-semibold">Default Dock Browser</div>
-                  <div className="grid grid-cols-3 gap-2">
+                  <div className="grid grid-cols-4 gap-2">
                     {(
                       [
-                        ['edge', 'Microsoft Edge'],
-                        ['chrome', 'Google Chrome'],
+                        ['edge', 'Edge'],
+                        ['safari', 'Safari'],
+                        ['chrome', 'Chrome'],
                         ['firefox', 'Firefox'],
                       ] as [DefaultBrowser, string][]
                     ).map(([id, label]) => (

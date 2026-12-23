@@ -6,6 +6,7 @@ import { ControlCenter } from './components/ControlCenter';
 import { Spotlight } from './components/Spotlight';
 import { MessagesApp } from './components/MessagesApp';
 import { SettingsApp } from './components/SettingsApp';
+import { AppStoreApp } from './components/AppStoreApp';
 import { WidgetsBoard } from './components/WidgetsBoard';
 import { NotificationCenter } from './components/NotificationCenter';
 import { getShellConfig, isTauriRuntime } from './lib/tauriBridge';
@@ -21,6 +22,7 @@ export const App: React.FC = () => {
   const [showSpotlight, setShowSpotlight] = useState(false);
   const [showMessages, setShowMessages] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
+  const [showAppStore, setShowAppStore] = useState(false);
 
   useEffect(() => {
     if (isTauriRuntime()) {
@@ -108,6 +110,14 @@ export const App: React.FC = () => {
     );
   }
 
+  if (windowLabel === 'app-store') {
+    return (
+      <div className={`w-full h-full ${themeClass}`}>
+        <AppStoreApp />
+      </div>
+    );
+  }
+
   if (windowLabel === 'settings') {
     return (
       <div className={`w-full h-full ${themeClass}`}>
@@ -131,8 +141,8 @@ export const App: React.FC = () => {
       style={{
         background:
           glassTheme === 'dark'
-            ? 'radial-gradient(circle at 18% 22%, #1d4ed8 0%, transparent 45%), radial-gradient(circle at 82% 28%, #7c3aed 0%, transparent 44%), radial-gradient(circle at 52% 85%, #0ea5e9 0%, transparent 48%), linear-gradient(135deg, #070b19 0%, #0f172a 55%, #111827 100%)'
-            : 'radial-gradient(circle at 18% 22%, #7dd3fc 0%, transparent 50%), radial-gradient(circle at 82% 28%, #c4b5fd 0%, transparent 48%), radial-gradient(circle at 55% 88%, #67e8f9 0%, transparent 50%), linear-gradient(135deg, #dbeafe 0%, #e0e7ff 55%, #f0f9ff 100%)',
+            ? 'radial-gradient(ellipse at 22% 18%, #284b7a 0%, transparent 52%), radial-gradient(ellipse at 82% 24%, #1e3a5f 0%, transparent 50%), radial-gradient(ellipse at 52% 92%, #2c4e6b 0%, transparent 54%), linear-gradient(155deg, #0b1322 0%, #122136 52%, #0d1726 100%)'
+            : 'radial-gradient(ellipse at 20% 18%, #cfe2f5 0%, transparent 54%), radial-gradient(ellipse at 84% 25%, #dce6f2 0%, transparent 50%), radial-gradient(ellipse at 50% 90%, #e4edf7 0%, transparent 54%), linear-gradient(155deg, #d7e4f2 0%, #e6eef7 55%, #f2f6fb 100%)',
       }}
     >
       <MenuBar
@@ -164,6 +174,7 @@ export const App: React.FC = () => {
                   setShowNC(false);
                   if (label === 'messages') setShowMessages(true);
                   if (label === 'settings') setShowSettings(true);
+                  if (label === 'app-store') setShowAppStore(true);
                 }}
               />
             </div>
@@ -172,6 +183,14 @@ export const App: React.FC = () => {
         {showMessages && (
           <div className="w-full max-w-[920px] h-[560px]">
             <MessagesApp onClose={() => setShowMessages(false)} />
+          </div>
+        )}
+
+        {showAppStore && (
+          <div className="absolute inset-0 flex items-center justify-center p-6 bg-black/15 z-30">
+            <div className="w-full max-w-[920px] h-[580px]">
+              <AppStoreApp onClose={() => setShowAppStore(false)} />
+            </div>
           </div>
         )}
 
@@ -221,6 +240,10 @@ export const App: React.FC = () => {
                   setShowSpotlight(false);
                   setShowMessages(true);
                 }}
+                onOpenAppStore={() => {
+                  setShowSpotlight(false);
+                  setShowAppStore(true);
+                }}
               />
             </div>
           </div>
@@ -232,6 +255,7 @@ export const App: React.FC = () => {
           onOpenMessages={() => setShowMessages(true)}
           onOpenSpotlight={() => setShowSpotlight(true)}
           onOpenSettings={() => setShowSettings(true)}
+          onOpenAppStore={() => setShowAppStore(true)}
         />
       </div>
     </div>

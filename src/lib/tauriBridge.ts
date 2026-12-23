@@ -47,7 +47,7 @@ export interface InstalledApp {
   category: string;
 }
 
-export type DefaultBrowser = 'edge' | 'chrome' | 'firefox';
+export type DefaultBrowser = 'edge' | 'safari' | 'chrome' | 'firefox';
 
 export interface ShellConfig {
   taskbar_hidden: boolean;
@@ -230,6 +230,60 @@ export async function openBrowser(
     return;
   }
   return invoke('open_browser', { browser: browser ?? null, url: url ?? null });
+}
+
+export interface StoreApp {
+  id: string;
+  name: string;
+  version: string;
+  source: string;
+}
+
+export interface StoreActionResult {
+  ok: boolean;
+  message: string;
+}
+
+export async function storeSearchApps(query: string): Promise<StoreApp[]> {
+  if (!isTauriRuntime()) return [];
+  return invoke<StoreApp[]>('store_search_apps', { query });
+}
+
+export async function storeListInstalled(): Promise<StoreApp[]> {
+  if (!isTauriRuntime()) return [];
+  return invoke<StoreApp[]>('store_list_installed');
+}
+
+export async function storeInstallApp(
+  id: string,
+  source?: string
+): Promise<StoreActionResult> {
+  if (!isTauriRuntime()) {
+    return { ok: true, message: `Installed ${id} (preview).` };
+  }
+  return invoke<StoreActionResult>('store_install_app', {
+    id,
+    source: source ?? null,
+  });
+}
+
+export async function storeUninstallApp(id: string): Promise<StoreActionResult> {
+  if (!isTauriRuntime()) {
+    return { ok: true, message: `Uninstalled ${id} (preview).` };
+  }
+  return invoke<StoreActionResult>('store_uninstall_app', { id });
+}
+
+export async function storeUpgradeAll(): Promise<StoreActionResult> {
+  if (!isTauriRuntime()) {
+    return { ok: true, message: 'All installed apps are up to date.' };
+  }
+  return invoke<StoreActionResult>('store_upgrade_all');
+}
+
+export async function storeOpenMicrosoftPage(productId?: string): Promise<void> {
+  if (!isTauriRuntime()) return;
+  return invoke('store_open_ms_page', { productId: productId ?? null });
 }
 
 export async function runSystemAction(action: string): Promise<void> {

@@ -50,33 +50,143 @@ export const FilesPrismIcon: React.FC<IconProps> = ({ className = 'w-12 h-12' })
   </svg>
 );
 
-export const EdgeIcon: React.FC<IconProps> = ({ className = 'w-12 h-12' }) => (
-  <svg viewBox="0 0 64 64" className={className} fill="none">
-    <defs>
-      <linearGradient id="edgeBg" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
-        <stop offset="0%" stopColor="#f8fafc" />
-        <stop offset="100%" stopColor="#dbeafe" />
-      </linearGradient>
-      <linearGradient id="edgeWave1" x1="12" y1="12" x2="52" y2="44" gradientUnits="userSpaceOnUse">
-        <stop offset="0%" stopColor="#34d399" />
-        <stop offset="55%" stopColor="#0ea5e9" />
-        <stop offset="100%" stopColor="#1d4ed8" />
-      </linearGradient>
-      <linearGradient id="edgeWave2" x1="16" y1="30" x2="48" y2="52" gradientUnits="userSpaceOnUse">
-        <stop offset="0%" stopColor="#1e3a8a" />
-        <stop offset="100%" stopColor="#0284c7" />
-      </linearGradient>
-    </defs>
-    <rect x="2" y="2" width="60" height="60" rx="14" fill="url(#edgeBg)" />
-    <circle cx="32" cy="32" r="21" fill="url(#edgeWave2)" />
-    <path
-      d="M12.5 29C14.5 17.5 24 11 35 11.5C45.5 12 53 20 53 30C53 35.5 49 39.5 43.5 39.5C39.2 39.5 36.2 37 36.2 33.8C36.2 31.8 37.3 30.2 38.6 29.2C36.8 25.6 32.8 23.5 28.4 24.4C22.4 25.6 19 31.8 21.2 37.6C23.1 42.6 28.4 45.2 34.4 44.5C39.4 43.9 43.6 41.5 46.8 38.5C44 47.4 35.6 53 26.8 52C17.2 50.9 10.6 40.5 12.5 29Z"
-      fill="url(#edgeWave1)"
-    />
-    <circle cx="31.5" cy="33.5" r="7.2" fill="#f8fafc" />
-    <rect x="2.5" y="2.5" width="59" height="59" rx="13.5" stroke="white" strokeOpacity="0.6" />
-  </svg>
-);
+export const EdgeIcon: React.FC<IconProps> = ({ className = 'w-12 h-12' }) => {
+  const uid = React.useId().replace(/:/g, '');
+  return (
+    <svg viewBox="0 0 64 64" className={className} fill="none">
+      <defs>
+        <linearGradient id={`egSq-${uid}`} x1="32" y1="2" x2="32" y2="62" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#ffffff" />
+          <stop offset="100%" stopColor="#e8eef5" />
+        </linearGradient>
+        <clipPath id={`egClip-${uid}`}>
+          <circle cx="32" cy="32" r="23.5" />
+        </clipPath>
+        <linearGradient id={`egDeep-${uid}`} x1="16" y1="44" x2="54" y2="48" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#0c59a4" />
+          <stop offset="55%" stopColor="#114a8b" />
+          <stop offset="100%" stopColor="#0a3970" />
+        </linearGradient>
+        <radialGradient id={`egSh-${uid}`} cx="38" cy="44" r="18" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#051c3d" stopOpacity="0.42" />
+          <stop offset="100%" stopColor="#051c3d" stopOpacity="0" />
+        </radialGradient>
+        <linearGradient id={`egMid-${uid}`} x1="9" y1="24" x2="34" y2="55" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#1b9de2" />
+          <stop offset="55%" stopColor="#0e76cc" />
+          <stop offset="100%" stopColor="#0a4f99" />
+        </linearGradient>
+        <linearGradient id={`egTop-${uid}`} x1="14" y1="10" x2="53" y2="39" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#5ce87d" />
+          <stop offset="34%" stopColor="#2ed6a6" />
+          <stop offset="68%" stopColor="#16b3eb" />
+          <stop offset="100%" stopColor="#1182db" />
+        </linearGradient>
+        <radialGradient id={`egGlow-${uid}`} cx="20" cy="14" r="22" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#7cf597" stopOpacity="0.82" />
+          <stop offset="100%" stopColor="#35c9a5" stopOpacity="0" />
+        </radialGradient>
+      </defs>
+      <rect x="2" y="2" width="60" height="60" rx="14" fill={`url(#egSq-${uid})`} />
+      <g clipPath={`url(#egClip-${uid})`}>
+        {/* 1. Bottom deep-cobalt crescent & tail */}
+        <path
+          d="M52.8 43.2C48.8 50.8 40.9 55.6 31.8 55.6C18.8 55.6 8.5 45.2 8.5 32.6C8.5 23.4 14.3 15.8 22.8 13.6C18.2 18.8 16.5 25.8 18.8 32.8C21.2 40.2 28.4 44.6 36.2 44.2C42.5 43.9 48.2 41.6 52.4 38.4C53.6 37.5 54.4 40.2 52.8 43.2Z"
+          fill={`url(#egDeep-${uid})`}
+        />
+        <path
+          d="M52.8 43.2C48.8 50.8 40.9 55.6 31.8 55.6C18.8 55.6 8.5 45.2 8.5 32.6C8.5 23.4 14.3 15.8 22.8 13.6C18.2 18.8 16.5 25.8 18.8 32.8C21.2 40.2 28.4 44.6 36.2 44.2C42.5 43.9 48.2 41.6 52.4 38.4C53.6 37.5 54.4 40.2 52.8 43.2Z"
+          fill={`url(#egSh-${uid})`}
+        />
+        {/* 2. Left-middle ocean-blue swirl hugging the outer arc & inner eye */}
+        <path
+          d="M25.4 46.6C21.4 43.4 19.6 38.8 19.8 33.8C20 27.6 24.2 23 30.2 22C26.4 18.8 19.6 18.6 13.8 22.8C9.8 25.8 8.2 31.4 8.8 38.2C10.2 48.2 19.2 55.5 30.2 55.5C35.8 55.5 40.8 54 44.8 51.4C37.6 52.8 30.2 50.4 25.4 46.6Z"
+          fill={`url(#egMid-${uid})`}
+        />
+        {/* Soft fold shadow cast by top crest */}
+        <path
+          d="M8.9 28.8C10.8 16.8 20.8 8.5 33.4 8.5C46.2 8.5 55.5 18 55.5 29.8C55.5 36.8 50.8 41.6 44.2 41.6C39.2 41.6 36.4 39.2 36.4 36.2C36.4 34.4 37.6 32.6 38.6 31.2C37.4 26.8 33.4 24.2 28.4 24.8C23.4 25.4 20.2 29.8 20.8 35.6C15.6 34.8 11.4 32.2 8.9 28.8Z"
+          fill="rgba(7,35,74,0.2)"
+          transform="translate(0, 1.5)"
+        />
+        {/* 3. Smooth Fluent green-teal-azure top crest */}
+        <path
+          d="M8.8 29.2C10.6 16.8 20.8 8.5 33.4 8.5C46.2 8.5 55.5 18 55.5 29.8C55.5 36.6 50.8 41.4 44.2 41.4C39.2 41.4 36.4 39 36.4 36C36.4 34.2 37.6 32.4 38.6 31C37.4 26.6 33.4 24 28.4 24.6C23.4 25.2 20.2 29.8 20.8 35.8C16.2 35.6 11.4 33.4 8.8 29.2Z"
+          fill={`url(#egTop-${uid})`}
+        />
+        <path
+          d="M8.8 29.2C10.6 16.8 20.8 8.5 33.4 8.5C46.2 8.5 55.5 18 55.5 29.8C55.5 36.6 50.8 41.4 44.2 41.4C39.2 41.4 36.4 39 36.4 36C36.4 34.2 37.6 32.4 38.6 31C37.4 26.6 33.4 24 28.4 24.6C23.4 25.2 20.2 29.8 20.8 35.8C16.2 35.6 11.4 33.4 8.8 29.2Z"
+          fill={`url(#egGlow-${uid})`}
+        />
+      </g>
+      <rect x="2.5" y="2.5" width="59" height="59" rx="13.5" stroke="white" strokeOpacity="0.65" />
+    </svg>
+  );
+};
+
+export const SafariIcon: React.FC<IconProps> = ({ className = 'w-12 h-12' }) => {
+  const uid = React.useId().replace(/:/g, '');
+  const ticks = Array.from({ length: 36 }, (_, i) => {
+    const deg = i * 10;
+    const isMajor = i % 2 === 0;
+    const rOuter = 22.6;
+    const rInner = isMajor ? 18.8 : 20.4;
+    const rad = (deg * Math.PI) / 180;
+    const x1 = 32 + rInner * Math.sin(rad);
+    const y1 = 32 - rInner * Math.cos(rad);
+    const x2 = 32 + rOuter * Math.sin(rad);
+    const y2 = 32 - rOuter * Math.cos(rad);
+    return (
+      <line
+        key={deg}
+        x1={x1.toFixed(2)}
+        y1={y1.toFixed(2)}
+        x2={x2.toFixed(2)}
+        y2={y2.toFixed(2)}
+        stroke="white"
+        strokeOpacity={isMajor ? 0.92 : 0.68}
+        strokeWidth={isMajor ? 1.05 : 0.72}
+        strokeLinecap="round"
+      />
+    );
+  });
+
+  return (
+    <svg viewBox="0 0 64 64" className={className} fill="none">
+      <defs>
+        <linearGradient id={`safSq-${uid}`} x1="32" y1="2" x2="32" y2="62" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#ffffff" />
+          <stop offset="100%" stopColor="#eaedf2" />
+        </linearGradient>
+        <linearGradient id={`safDial-${uid}`} x1="32" y1="7" x2="32" y2="57" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#54cbff" />
+          <stop offset="48%" stopColor="#1b8eff" />
+          <stop offset="100%" stopColor="#0b5ee5" />
+        </linearGradient>
+        <radialGradient id={`safGl-${uid}`} cx="32" cy="14" r="24" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#ffffff" stopOpacity="0.28" />
+          <stop offset="100%" stopColor="#ffffff" stopOpacity="0" />
+        </radialGradient>
+      </defs>
+      <rect x="2" y="2" width="60" height="60" rx="14" fill={`url(#safSq-${uid})`} />
+      <circle cx="32" cy="32" r="24.2" fill={`url(#safDial-${uid})`} />
+      <circle cx="32" cy="32" r="24.2" fill={`url(#safGl-${uid})`} />
+      <circle cx="32" cy="32" r="24.2" stroke="rgba(0,0,0,0.08)" strokeWidth="0.6" />
+      {ticks}
+      <polygon
+        points="46.2,17.8 35.6,35.6 17.8,46.2 28.4,28.4"
+        fill="rgba(6, 24, 68, 0.34)"
+        transform="translate(0.5, 1.5)"
+      />
+      <polygon points="32,32 28.5,28.5 46.2,17.8" fill="#ff4d42" />
+      <polygon points="32,32 35.5,35.5 46.2,17.8" fill="#d92218" />
+      <polygon points="32,32 28.5,28.5 17.8,46.2" fill="#ffffff" />
+      <polygon points="32,32 35.5,35.5 17.8,46.2" fill="#d4dbe5" />
+      <circle cx="32" cy="32" r="1.4" fill="#eef2f6" stroke="rgba(15,23,42,0.18)" strokeWidth="0.4" />
+      <rect x="2.5" y="2.5" width="59" height="59" rx="13.5" stroke="white" strokeOpacity="0.65" />
+    </svg>
+  );
+};
 
 export const ChromeIcon: React.FC<IconProps> = ({ className = 'w-12 h-12' }) => (
   <svg viewBox="0 0 64 64" className={className} fill="none">
@@ -119,9 +229,10 @@ export const FirefoxIcon: React.FC<IconProps> = ({ className = 'w-12 h-12' }) =>
 );
 
 export const BrowserBrandIcon: React.FC<{
-  browser: 'edge' | 'chrome' | 'firefox';
+  browser: 'edge' | 'safari' | 'chrome' | 'firefox';
   className?: string;
 }> = ({ browser, className = 'w-12 h-12' }) => {
+  if (browser === 'safari') return <SafariIcon className={className} />;
   if (browser === 'chrome') return <ChromeIcon className={className} />;
   if (browser === 'firefox') return <FirefoxIcon className={className} />;
   return <EdgeIcon className={className} />;
@@ -259,6 +370,41 @@ export const MissionControlIcon: React.FC<IconProps> = ({ className = 'w-12 h-12
     <rect x="10" y="13" width="21" height="15" rx="3.5" fill="#38bdf8" fillOpacity="0.9" />
     <rect x="35" y="13" width="19" height="15" rx="3.5" fill="#818cf8" fillOpacity="0.88" />
     <rect x="16" y="34" width="32" height="17" rx="4" fill="#f8fafc" fillOpacity="0.9" />
+    <rect x="2.5" y="2.5" width="59" height="59" rx="13.5" stroke="white" strokeOpacity="0.45" />
+  </svg>
+);
+
+export const AppStoreIcon: React.FC<IconProps> = ({ className = 'w-12 h-12' }) => (
+  <svg viewBox="0 0 64 64" className={className} fill="none">
+    <defs>
+      <linearGradient id="asBg" x1="8" y1="4" x2="56" y2="60" gradientUnits="userSpaceOnUse">
+        <stop offset="0%" stopColor="#38a2ff" />
+        <stop offset="55%" stopColor="#0a84ff" />
+        <stop offset="100%" stopColor="#0055cc" />
+      </linearGradient>
+    </defs>
+    <rect x="2" y="2" width="60" height="60" rx="14" fill="url(#asBg)" />
+    {/* Clean architectural A-frame prism inspired by precision glass bars */}
+    <path
+      d="M32 15L19 44"
+      stroke="white"
+      strokeWidth="4.4"
+      strokeLinecap="round"
+    />
+    <path
+      d="M32 15L45 44"
+      stroke="white"
+      strokeWidth="4.4"
+      strokeLinecap="round"
+    />
+    <path
+      d="M17 38.5H39.5"
+      stroke="white"
+      strokeOpacity="0.92"
+      strokeWidth="4.2"
+      strokeLinecap="round"
+    />
+    <circle cx="46.5" cy="38.5" r="2.2" fill="white" fillOpacity="0.9" />
     <rect x="2.5" y="2.5" width="59" height="59" rx="13.5" stroke="white" strokeOpacity="0.45" />
   </svg>
 );

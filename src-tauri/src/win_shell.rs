@@ -27,9 +27,23 @@ pub struct GpuTelemetry {
     pub vram_total_mb: f32,
 }
 
+#[derive(Debug, Clone, Serialize)]
+pub struct StoreApp {
+    pub id: String,
+    pub name: String,
+    pub version: String,
+    pub source: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct StoreActionResult {
+    pub ok: bool,
+    pub message: String,
+}
+
 #[cfg(target_os = "windows")]
 mod platform {
-    use super::{GpuTelemetry, InstalledApp, RunningWindow};
+    use super::{GpuTelemetry, InstalledApp, RunningWindow, StoreActionResult, StoreApp};
     use std::collections::HashMap;
     use std::ffi::OsStr;
     use std::os::windows::ffi::OsStrExt;
@@ -716,11 +730,183 @@ mod platform {
         apps.dedup_by(|a, b| a.name.eq_ignore_ascii_case(&b.name));
         apps
     }
+
+    fn parse_winget_table(stdout: &str, default_source: &str) -> Vec<StoreApp> {
+        let mut results = Vec::new();
+        let mut started = false;
+        for line in stdout.lines() {
+            let trimmed = line.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            if trimmed.starts_with("---") || trimmed.starts_with("───") {
+                started = true;
+                continue;
+            }
+            if !started {
+                continue;
+            }
+            // Split on runs of 2+ spaces (winget column alignment)
+            let cols: Vec<&str> = trimmed
+                .split("  ")
+                .map(|s| s.trim())
+                .filter(|s| !s.is_empty())
+                .collect();
+            if cols.len() >= 2 {
+                let name = cols[0].to_string();
+                let id = cols[1].to_string();
+                let version = cols.get(2).copied().unwrap_or("Latest").to_string();
+                let source = cols
+                    .last()
+                    .copied()
+                    .filter(|s| *s == "msstore" || *s == "winget")
+                    .unwrap_or(default_source)
+                    .to_string();
+                if !id.is_empty() && !id.contains(' ') {
+                    results.push(StoreApp {
+                        id,
+                        name,
+                        version,
+                        source,
+                    });
+                }
+            }
+            if results.len() >= 24 {
+                break;
+            }
+        }
+        results
+    }
+
+    pub fn store_search_winget(query: &str) -> Vec<StoreApp> {
+        let q = query.trim();
+        if q.is_empty() {
+            return Vec::new();
+        }
+        let Ok(output) = Command::new("winget")
+            .args(["search", q, "--accept-source-agreements"])
+            .creation_flags(CREATE_NO_WINDOW)
+            .output()
+        else {
+            return Vec::new();
+        };
+        let text = String::from_utf8_lossy(&output.stdout);
+        parse_winget_table(&text, "msstore")
+    }
+
+    pub fn store_list_installed_winget() -> Vec<StoreApp> {
+        let Ok(output) = Command::new("winget")
+            .args(["list", "--accept-source-agreements"])
+            .creation_flags(CREATE_NO_WINDOW)
+            .output()
+        else {
+            return Vec::new();
+        };
+        let text = String::from_utf8_lossy(&output.stdout);
+        parse_winget_table(&text, "winget")
+    }
+
+    pub fn store_install_winget(id: &str, source: Option<&str>) -> StoreActionResult {
+        let mut args = vec![
+            "install",
+            "--id",
+            id,
+            "--exact",
+            "--accept-package-agreements",
+            "--accept-source-agreements",
+        ];
+        if let Some(src) = source {
+            if src == "msstore" || src == "winget" {
+                args.push("--source");
+                args.push(src);
+            }
+        }
+        match Command::new("winget")
+            .args(&args)
+            .creation_flags(CREATE_NO_WINDOW)
+            .output()
+        {
+            Ok(out) if out.status.success() => StoreActionResult {
+                ok: true,
+                message: format!("Installed {id} successfully."),
+            },
+            Ok(out) => {
+                let msg = String::from_utf8_lossy(&out.stdout)
+                    .lines()
+                    .rev()
+                    .find(|l| !l.trim().is_empty())
+                    .unwrap_or("Installation did not complete.")
+                    .trim()
+                    .to_string();
+                StoreActionResult { ok: false, message: msg }
+            }
+            Err(e) => StoreActionResult {
+                ok: false,
+                message: format!("Could not launch winget: {e}"),
+            },
+        }
+    }
+
+    pub fn store_uninstall_winget(id: &str) -> StoreActionResult {
+        match Command::new("winget")
+            .args(["uninstall", "--id", id, "--exact", "--silent"])
+            .creation_flags(CREATE_NO_WINDOW)
+            .output()
+        {
+            Ok(out) if out.status.success() => StoreActionResult {
+                ok: true,
+                message: format!("Uninstalled {id}."),
+            },
+            Ok(_) => StoreActionResult {
+                ok: false,
+                message: format!("Could not silently uninstall {id}."),
+            },
+            Err(e) => StoreActionResult {
+                ok: false,
+                message: format!("winget error: {e}"),
+            },
+        }
+    }
+
+    pub fn store_upgrade_all_winget() -> StoreActionResult {
+        match Command::new("winget")
+            .args([
+                "upgrade",
+                "--all",
+                "--accept-package-agreements",
+                "--accept-source-agreements",
+            ])
+            .creation_flags(CREATE_NO_WINDOW)
+            .output()
+        {
+            Ok(out) if out.status.success() => StoreActionResult {
+                ok: true,
+                message: "Checked and upgraded installed Store & Windows apps.".into(),
+            },
+            Ok(_) => StoreActionResult {
+                ok: true,
+                message: "Upgrade check finished (some apps may require manual update).".into(),
+            },
+            Err(e) => StoreActionResult {
+                ok: false,
+                message: format!("Could not run winget upgrade: {e}"),
+            },
+        }
+    }
+
+    pub fn open_microsoft_store_uri(product_id: Option<&str>) {
+        match product_id {
+            Some(pid) if !pid.trim().is_empty() => {
+                launch_target(&format!("ms-windows-store://pdp/?ProductId={}", pid.trim()));
+            }
+            _ => launch_target("ms-windows-store://home"),
+        }
+    }
 }
 
 #[cfg(not(target_os = "windows"))]
 mod platform {
-    use super::{GpuTelemetry, InstalledApp, RunningWindow};
+    use super::{GpuTelemetry, InstalledApp, RunningWindow, StoreActionResult, StoreApp};
 
     pub fn set_taskbar_hidden(hidden: bool) -> bool {
         hidden
@@ -730,7 +916,7 @@ mod platform {
     }
     pub fn unregister_top_appbar(_hwnd_val: isize) {}
     pub fn get_active_window_info() -> (String, String) {
-        ("Finder".into(), "mymacOS Desktop".into())
+        ("Files".into(), "mymacOS Desktop".into())
     }
     pub fn enumerate_open_windows() -> Vec<RunningWindow> {
         Vec::new()
@@ -751,11 +937,36 @@ mod platform {
     pub fn execute_system_action(_action: &str) {}
     pub fn scan_start_menu_apps() -> Vec<InstalledApp> {
         vec![InstalledApp {
-            name: "File Explorer (Finder)".into(),
+            name: "File Explorer (Files)".into(),
             path: "explorer.exe".into(),
             category: "System".into(),
         }]
     }
+    pub fn store_search_winget(_query: &str) -> Vec<StoreApp> {
+        Vec::new()
+    }
+    pub fn store_list_installed_winget() -> Vec<StoreApp> {
+        Vec::new()
+    }
+    pub fn store_install_winget(id: &str, _source: Option<&str>) -> StoreActionResult {
+        StoreActionResult {
+            ok: true,
+            message: format!("Installed {id} (preview)."),
+        }
+    }
+    pub fn store_uninstall_winget(id: &str) -> StoreActionResult {
+        StoreActionResult {
+            ok: true,
+            message: format!("Uninstalled {id} (preview)."),
+        }
+    }
+    pub fn store_upgrade_all_winget() -> StoreActionResult {
+        StoreActionResult {
+            ok: true,
+            message: "All apps are up to date.".into(),
+        }
+    }
+    pub fn open_microsoft_store_uri(_product_id: Option<&str>) {}
 }
 
 pub use platform::*;

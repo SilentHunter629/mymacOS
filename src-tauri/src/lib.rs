@@ -8,7 +8,7 @@ use tauri::menu::{Menu, MenuItem};
 use tauri::tray::TrayIconBuilder;
 use tauri::{AppHandle, LogicalPosition, LogicalSize, Manager, RunEvent, WebviewUrl, WebviewWindowBuilder};
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
-use win_shell::{InstalledApp, RunningWindow};
+use win_shell::{InstalledApp, RunningWindow, StoreActionResult, StoreApp};
 
 fn default_browser_name() -> String {
     "edge".into()
@@ -421,8 +421,14 @@ fn open_browser(
         .parse::<tauri::Url>()
         .map_err(|e| format!("Invalid browser URL: {e}"))?;
 
+    let win_title = if selected == "safari" {
+        "Safari — mymacOS Browser"
+    } else {
+        "mymacOS Browser"
+    };
+
     WebviewWindowBuilder::new(&app, label, WebviewUrl::External(parsed))
-        .title("mymacOS Browser")
+        .title(win_title)
         .inner_size(1240.0, 820.0)
         .center()
         .resizable(true)
@@ -430,6 +436,57 @@ fn open_browser(
         .map_err(|e| format!("Failed to open baked-in browser: {e}"))?;
 
     Ok(())
+}
+
+#[tauri::command]
+async fn store_search_apps(query: String) -> Vec<StoreApp> {
+    tauri::async_runtime::spawn_blocking(move || win_shell::store_search_winget(&query))
+        .await
+        .unwrap_or_default()
+}
+
+#[tauri::command]
+async fn store_list_installed() -> Vec<StoreApp> {
+    tauri::async_runtime::spawn_blocking(win_shell::store_list_installed_winget)
+        .await
+        .unwrap_or_default()
+}
+
+#[tauri::command]
+async fn store_install_app(id: String, source: Option<String>) -> StoreActionResult {
+    tauri::async_runtime::spawn_blocking(move || {
+        win_shell::store_install_winget(&id, source.as_deref())
+    })
+    .await
+    .unwrap_or(StoreActionResult {
+        ok: false,
+        message: "Background install task failed.".into(),
+    })
+}
+
+#[tauri::command]
+async fn store_uninstall_app(id: String) -> StoreActionResult {
+    tauri::async_runtime::spawn_blocking(move || win_shell::store_uninstall_winget(&id))
+        .await
+        .unwrap_or(StoreActionResult {
+            ok: false,
+            message: "Background uninstall task failed.".into(),
+        })
+}
+
+#[tauri::command]
+async fn store_upgrade_all() -> StoreActionResult {
+    tauri::async_runtime::spawn_blocking(win_shell::store_upgrade_all_winget)
+        .await
+        .unwrap_or(StoreActionResult {
+            ok: false,
+            message: "Background upgrade task failed.".into(),
+        })
+}
+
+#[tauri::command]
+fn store_open_ms_page(product_id: Option<String>) {
+    win_shell::open_microsoft_store_uri(product_id.as_deref());
 }
 
 #[tauri::command]
@@ -573,6 +630,12 @@ pub fn run() {
             hide_current_window,
             open_message_channel,
             open_browser,
+            store_search_apps,
+            store_list_installed,
+            store_install_app,
+            store_uninstall_app,
+            store_upgrade_all,
+            store_open_ms_page,
             run_system_action,
             quit_shell,
         ])

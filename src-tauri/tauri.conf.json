@@ -130,6 +130,21 @@
         "resizable": false,
         "shadow": false,
         "visible": false
+      },
+      {
+        "label": "app-store",
+        "title": "mymacOS App Store",
+        "url": "index.html",
+        "width": 980,
+        "height": 660,
+        "decorations": false,
+        "transparent": true,
+        "alwaysOnTop": false,
+        "skipTaskbar": false,
+        "resizable": true,
+        "shadow": false,
+        "center": true,
+        "visible": false
       }
     ],
     "security": {

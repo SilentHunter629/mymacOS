@@ -10,7 +10,8 @@
     "messages",
     "settings",
     "widgets",
-    "notification-center"
+    "notification-center",
+    "app-store"
   ],
   "permissions": [
     "core:default",

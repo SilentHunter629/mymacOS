@@ -46,9 +46,14 @@ function tryEvaluateMath(expr: string): string | null {
 interface SpotlightProps {
   onClose?: () => void;
   onOpenMessages?: () => void;
+  onOpenAppStore?: () => void;
 }
 
-export const Spotlight: React.FC<SpotlightProps> = ({ onClose, onOpenMessages }) => {
+export const Spotlight: React.FC<SpotlightProps> = ({
+  onClose,
+  onOpenMessages,
+  onOpenAppStore,
+}) => {
   const [query, setQuery] = useState('');
   const [apps, setApps] = useState<InstalledApp[]>([]);
   const [selectedIdx, setSelectedIdx] = useState(0);
@@ -67,6 +72,16 @@ export const Spotlight: React.FC<SpotlightProps> = ({ onClose, onOpenMessages })
 
   const quickCommands: SpotlightResult[] = useMemo(
     () => [
+      {
+        id: 'cmd-appstore',
+        title: 'App Store — Microsoft Store & Windows Apps',
+        subtitle: 'Search, download & update apps via Microsoft Store / winget',
+        kind: 'app',
+        run: () => {
+          dismiss();
+          onOpenAppStore ? onOpenAppStore() : toggleShellWindow('app-store');
+        },
+      },
       {
         id: 'cmd-messages',
         title: 'Messages — SMS, RCS & Unified Inbox',

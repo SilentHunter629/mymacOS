@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
+  AppStoreIcon,
   BrowserBrandIcon,
   CodeIcon,
   FilesPrismIcon,
@@ -37,6 +38,7 @@ interface DockProps {
   onOpenMessages?: () => void;
   onOpenSpotlight?: () => void;
   onOpenSettings?: () => void;
+  onOpenAppStore?: () => void;
   unreadMessages?: number;
   magnification?: boolean;
   defaultBrowser?: DefaultBrowser;
@@ -44,6 +46,7 @@ interface DockProps {
 
 const BROWSER_META: Record<DefaultBrowser, { label: string; exe: string; proc: string }> = {
   edge: { label: 'Microsoft Edge', exe: 'msedge.exe', proc: 'msedge' },
+  safari: { label: 'Safari', exe: 'builtin', proc: 'mymacos-browser' },
   chrome: { label: 'Google Chrome', exe: 'chrome.exe', proc: 'chrome' },
   firefox: { label: 'Firefox', exe: 'firefox.exe', proc: 'firefox' },
 };
@@ -52,6 +55,7 @@ export const Dock: React.FC<DockProps> = ({
   onOpenMessages,
   onOpenSpotlight,
   onOpenSettings,
+  onOpenAppStore,
   unreadMessages = 3,
   magnification = true,
   defaultBrowser,
@@ -135,6 +139,12 @@ export const Dock: React.FC<DockProps> = ({
       icon: <BrowserBrandIcon browser={browser} className="w-full h-full" />,
       running: hasProcess(activeBrowser.proc),
       onClick: () => openBrowser(browser),
+    },
+    {
+      id: 'app-store',
+      label: 'App Store (Microsoft Store & Apps)',
+      icon: <AppStoreIcon className="w-full h-full" />,
+      onClick: () => (onOpenAppStore ? onOpenAppStore() : toggleShellWindow('app-store')),
     },
     {
       id: 'terminal',

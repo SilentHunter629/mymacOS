@@ -5,14 +5,18 @@ export interface GlassTintPreset {
   swatch: string;
 }
 
+/**
+ * Curated architectural Apple-grade Liquid Glass tints (anodized Titanium / Tahoe palette).
+ * Restrained, desaturated glass pigments — never harsh neon paint.
+ */
 export const GLASS_TINT_PRESETS: GlassTintPreset[] = [
-  { id: 'clear', label: 'Clear Crystal', rgb: '255, 255, 255', swatch: 'linear-gradient(135deg,#ffffff,#cbd5e1)' },
-  { id: 'glacier', label: 'Glacier Blue', rgb: '56, 189, 248', swatch: 'linear-gradient(135deg,#7dd3fc,#0284c7)' },
-  { id: 'emerald', label: 'Sea Glass', rgb: '52, 211, 153', swatch: 'linear-gradient(135deg,#6ee7b7,#059669)' },
-  { id: 'amethyst', label: 'Amethyst', rgb: '167, 139, 250', swatch: 'linear-gradient(135deg,#c4b5fd,#7c3aed)' },
-  { id: 'rose', label: 'Rose Quartz', rgb: '251, 113, 133', swatch: 'linear-gradient(135deg,#fda4af,#e11d48)' },
-  { id: 'amber', label: 'Champagne', rgb: '251, 191, 36', swatch: 'linear-gradient(135deg,#fde68a,#d97706)' },
-  { id: 'obsidian', label: 'Smoked Glass', rgb: '15, 23, 42', swatch: 'linear-gradient(135deg,#334155,#0f172a)' },
+  { id: 'clear', label: 'Clear', rgb: '245, 248, 255', swatch: 'linear-gradient(145deg,#ffffff,#d8dee9)' },
+  { id: 'graphite', label: 'Graphite', rgb: '42, 46, 56', swatch: 'linear-gradient(145deg,#5a6070,#262a34)' },
+  { id: 'midnight', label: 'Midnight', rgb: '22, 34, 58', swatch: 'linear-gradient(145deg,#2c4168,#121c33)' },
+  { id: 'pacific', label: 'Pacific', rgb: '56, 98, 128', swatch: 'linear-gradient(145deg,#5f8fb0,#2d5470)' },
+  { id: 'sage', label: 'Sage', rgb: '64, 102, 92', swatch: 'linear-gradient(145deg,#6f9c8f,#35574e)' },
+  { id: 'starlight', label: 'Starlight', rgb: '198, 186, 168', swatch: 'linear-gradient(145deg,#e5dac9,#a69984)' },
+  { id: 'plum', label: 'Plum Dusk', rgb: '84, 58, 96', swatch: 'linear-gradient(145deg,#7c5a8c,#412c4d)' },
 ];
 
 export function hexToRgbString(hex: string): string | null {
@@ -27,7 +31,7 @@ export function hexToRgbString(hex: string): string | null {
 export function resolveTintRgb(tint: string): string {
   const preset = GLASS_TINT_PRESETS.find((p) => p.id === tint);
   if (preset) return preset.rgb;
-  return hexToRgbString(tint) ?? '255, 255, 255';
+  return hexToRgbString(tint) ?? '245, 248, 255';
 }
 
 export function applyLiquidGlassVars(
@@ -38,18 +42,26 @@ export function applyLiquidGlassVars(
   const root = document.documentElement;
   const rgb = resolveTintRgb(tint);
   const isClear = tint === 'clear';
-  // Higher clarity = more transparent crystal refraction; lower clarity = frostier glass
-  const c = Math.max(20, Math.min(100, clarity));
+  const c = Math.max(25, Math.min(100, clarity));
+
+  // Keep glass optically refined: crisp neutral smoked/clear layer + subtle restrained pigment
   const tintAlpha = isClear
     ? mode === 'light'
-      ? 0.24 - (c - 20) * 0.0014
-      : 0.1 - (c - 20) * 0.0005
+      ? 0.22 - (c - 25) * 0.0014
+      : 0.08 - (c - 25) * 0.0004
     : mode === 'light'
-    ? 0.28 - (c - 20) * 0.0016
-    : 0.26 - (c - 20) * 0.0015;
-  const blurPx = Math.round(14 + (100 - c) * 0.34);
+    ? 0.24 - (c - 25) * 0.0014
+    : 0.26 - (c - 25) * 0.0015;
+
+  const baseAlpha =
+    mode === 'light'
+      ? 0.56 - (c - 25) * 0.0024
+      : 0.44 - (c - 25) * 0.0022;
+
+  const blurPx = Math.round(22 + (100 - c) * 0.34);
 
   root.style.setProperty('--lg-tint-rgb', rgb);
-  root.style.setProperty('--lg-tint-alpha', Math.max(0.05, tintAlpha).toFixed(3));
+  root.style.setProperty('--lg-tint-alpha', Math.max(0.03, tintAlpha).toFixed(3));
+  root.style.setProperty('--lg-base-alpha', Math.max(0.18, baseAlpha).toFixed(3));
   root.style.setProperty('--lg-blur', `${blurPx}px`);
 }
