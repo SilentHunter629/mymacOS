@@ -1697,7 +1697,16 @@ mod platform {
             .rsplit(|c| c == '.' || c == '\\' || c == '/')
             .find(|s| !s.is_empty() && !s.eq_ignore_ascii_case("exe") && !s.eq_ignore_ascii_case("app"))
             .unwrap_or("Windows");
-        (seg.to_string(), "#0a84ff".into())
+        // Never display raw Windows COM GUIDs like {8528E8AC-FD9F-4019-...} as an app name
+        let trimmed_seg = seg.trim();
+        let looks_like_guid = trimmed_seg.starts_with('{')
+            || (trimmed_seg.len() >= 20
+                && trimmed_seg.matches('-').count() >= 3
+                && trimmed_seg.chars().all(|c| c.is_ascii_hexdigit() || c == '-' || c == '{' || c == '}'));
+        if looks_like_guid {
+            return ("Windows".into(), "#0a84ff".into());
+        }
+        (trimmed_seg.to_string(), "#0a84ff".into())
     }
 
     pub fn list_windows_notifications() -> Vec<WindowsNotification> {

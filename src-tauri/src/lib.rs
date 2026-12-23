@@ -180,11 +180,256 @@ pub struct AppState {
     pub messages_mini_mode: AtomicBool,
     pub messages_saved_bounds: Mutex<Option<(f64, f64, f64, f64)>>,
     pub last_active_app: Mutex<Option<ActiveAppTarget>>,
+    pub web_notifications: Mutex<Vec<WindowsNotification>>,
+    pub web_notif_seq: AtomicU64,
+    pub web_msg_burst: Mutex<Vec<WindowsNotification>>,
+    pub web_msg_last_ms: AtomicU64,
     pub volume_percent: Mutex<u8>,
     pub brightness_percent: Mutex<u8>,
     pub active_msg_embed: Mutex<Option<String>>,
     pub msg_embed_labels: Mutex<Vec<String>>,
 }
+
+#[derive(Debug, Clone, Deserialize)]
+struct WebMessageAlert {
+    sender: String,
+    platform: String,
+    kind: String,
+    format: String,
+    accent: String,
+}
+
+const MESSAGES_NOTIFICATION_BRIDGE_JS: &str = r#"
+(function () {
+  if (window.__MYMACOS_MSG_BRIDGE_INSTALLED__) return;
+  window.__MYMACOS_MSG_BRIDGE_INSTALLED__ = true;
+
+  var seq = 0;
+  var lastNotifyBySender = Object.create(null);
+  var restoreTimer = null;
+  var savedCleanTitle = document.title || 'Messages';
+
+  function detectPlatform() {
+    var host = (window.location.hostname || '').toLowerCase();
+    if (host.indexOf('whatsapp') !== -1) return { name: 'WhatsApp', accent: '#25d366' };
+    if (host.indexOf('discord') !== -1) return { name: 'Discord', accent: '#5865f2' };
+    return { name: 'Google Messages', accent: '#0a84ff' };
+  }
+
+  function cleanSender(raw, fallback) {
+    var s = String(raw || '').trim();
+    s = s.replace(/^(New message from|Message from|Messages from)\s+/i, '');
+    s = s.replace(/\s*\(\d+\s*(new\s*)?messages?\)\s*$/i, '').trim();
+    if (!s || /^(google\s*messages|messages(\s*for\s*web)?)$/i.test(s)) {
+      return fallback || 'New Message';
+    }
+    return s.slice(0, 64);
+  }
+
+  function classifyFormat(text) {
+    var t = String(text || '').toLowerCase();
+    if (/\bgif\b/.test(t)) return { kind: 'gif', format: '1 GIF' };
+    if (/\bsticker\b/.test(t)) return { kind: 'sticker', format: '1 Sticker' };
+    if (/\bvideo\b|🎥|📹|\.mp4\b|\.mov\b/.test(t)) return { kind: 'video', format: '1 Video' };
+    if (/\bvoice\b|\baudio\b|🎤|🎙/.test(t)) return { kind: 'audio', format: '1 Voice Message' };
+    if (/\bphoto\b|\bimage\b|\bpicture\b|\bmms\b|📷|🖼|\.jpe?g\b|\.png\b|\.webp\b|sent an? (image|photo|picture)/.test(t)) {
+      return { kind: 'image', format: '1 Image' };
+    }
+    if (/\battachment\b|\bfile\b|\bdocument\b|\.pdf\b/.test(t)) {
+      return { kind: 'file', format: '1 Attachment' };
+    }
+    return { kind: 'text', format: '1 Text Message' };
+  }
+
+  function emitToHost(rawSender, rawHintText) {
+    try {
+      var plat = detectPlatform();
+      var sender = cleanSender(rawSender, plat.name);
+      var meta = classifyFormat(rawHintText);
+      var now = Date.now();
+      var key = (plat.name + '|' + sender + '|' + meta.kind).toLowerCase();
+      if (lastNotifyBySender[key] && now - lastNotifyBySender[key] < 2200) {
+        return;
+      }
+      lastNotifyBySender[key] = now;
+
+      if (document.title && document.title.indexOf('__MYMACOS_NOTIFY__:') !== 0) {
+        savedCleanTitle = document.title;
+      }
+      var payload = JSON.stringify({
+        sender: sender,
+        platform: plat.name,
+        kind: meta.kind,
+        format: meta.format,
+        accent: plat.accent,
+        seq: ++seq
+      });
+      document.title = '__MYMACOS_NOTIFY__:' + payload;
+      if (restoreTimer) clearTimeout(restoreTimer);
+      restoreTimer = setTimeout(function () {
+        if (document.title.indexOf('__MYMACOS_NOTIFY__:') === 0) {
+          document.title = savedCleanTitle || 'Messages';
+        }
+      }, 120);
+    } catch (_) {}
+  }
+
+  // 1. Auto-grant Notification API inside WebView2 and capture all web notifications
+  try {
+    function MyMacOSNotification(title, options) {
+      this.title = String(title || '');
+      this.body = (options && options.body) ? String(options.body) : '';
+      this.tag = (options && options.tag) ? String(options.tag) : '';
+      this.onclick = null;
+      this.onclose = null;
+      this.onerror = null;
+      this.onshow = null;
+      emitToHost(this.title, this.body + ' ' + ((options && options.image) ? 'image' : ''));
+      var self = this;
+      setTimeout(function () {
+        if (typeof self.onshow === 'function') {
+          try { self.onshow(new Event('show')); } catch (_) {}
+        }
+      }, 10);
+    }
+    MyMacOSNotification.prototype.close = function () {};
+    MyMacOSNotification.prototype.addEventListener = function () {};
+    MyMacOSNotification.prototype.removeEventListener = function () {};
+    MyMacOSNotification.permission = 'granted';
+    MyMacOSNotification.maxActions = 2;
+    MyMacOSNotification.requestPermission = function (cb) {
+      if (typeof cb === 'function') {
+        try { cb('granted'); } catch (_) {}
+      }
+      return Promise.resolve('granted');
+    };
+    Object.defineProperty(window, 'Notification', {
+      configurable: true,
+      writable: true,
+      value: MyMacOSNotification
+    });
+  } catch (_) {}
+
+  // 2. Patch navigator.permissions.query({ name: 'notifications' }) -> 'granted'
+  try {
+    if (navigator.permissions && navigator.permissions.query) {
+      var origQuery = navigator.permissions.query.bind(navigator.permissions);
+      navigator.permissions.query = function (desc) {
+        if (desc && desc.name === 'notifications') {
+          return Promise.resolve({
+            state: 'granted',
+            name: 'notifications',
+            onchange: null,
+            addEventListener: function () {},
+            removeEventListener: function () {},
+            dispatchEvent: function () { return false; }
+          });
+        }
+        return origQuery(desc);
+      };
+    }
+  } catch (_) {}
+
+  // 3. Hook ServiceWorkerRegistration.prototype.showNotification (used by Google Messages PWA)
+  try {
+    if (window.ServiceWorkerRegistration && ServiceWorkerRegistration.prototype) {
+      var origShow = ServiceWorkerRegistration.prototype.showNotification;
+      ServiceWorkerRegistration.prototype.showNotification = function (title, options) {
+        emitToHost(title, (options && options.body ? options.body : '') + ' ' + ((options && options.image) ? 'image' : ''));
+        if (typeof origShow === 'function') {
+          try { return origShow.apply(this, arguments); } catch (_) {}
+        }
+        return Promise.resolve();
+      };
+    }
+  } catch (_) {}
+
+  // 4. Fallback DOM + Title Unread Detector for Google Messages / WhatsApp / Discord
+  //    Catches incoming messages even if the web app suppresses window.Notification
+  var seeded = false;
+  var bootMs = Date.now();
+  var seenThreads = Object.create(null);
+  var lastTitleUnreadCount = 0;
+
+  function parseTitleUnreadCount(t) {
+    if (!t || t.indexOf('__MYMACOS_NOTIFY__:') === 0) return -1;
+    var m = /^\((\d+)\)/.exec(t.trim());
+    return m ? parseInt(m[1], 10) : 0;
+  }
+
+  function scanGoogleMessagesDom() {
+    var host = (window.location.hostname || '').toLowerCase();
+    if (host.indexOf('messages.google.com') === -1) return false;
+    var rows = document.querySelectorAll('mws-conversation-list-item, [data-e2e-conversation]');
+    if (!rows || !rows.length) return false;
+
+    var foundNew = false;
+    for (var i = 0; i < Math.min(rows.length, 25); i++) {
+      var row = rows[i];
+      var unreadEl =
+        row.querySelector('[data-e2e-is-unread="true"], .unread, .text-content.unread, .snippet-text.unread, [aria-label*="unread" i]') ||
+        (row.classList && row.classList.contains('unread') ? row : null);
+
+      var isUnread = Boolean(unreadEl);
+      if (!isUnread) {
+        var nameCandidate = row.querySelector('[data-e2e-conversation-name], h2, h3, .name');
+        if (nameCandidate) {
+          var fw = parseInt(window.getComputedStyle(nameCandidate).fontWeight || '400', 10);
+          if (fw >= 600) isUnread = true;
+        }
+      }
+
+      var nameEl = row.querySelector('[data-e2e-conversation-name], h2, h3, .name, [data-e2e-name]');
+      var sender = (nameEl && nameEl.textContent ? nameEl.textContent : '').trim();
+      if (!sender) {
+        var firstLine = (row.innerText || '').split('\n')[0] || '';
+        sender = firstLine.trim();
+      }
+      if (!sender) continue;
+
+      var snippetEl = row.querySelector('mws-conversation-snippet, .snippet-text, [data-e2e-conversation-snippet]');
+      var timeEl = row.querySelector('mws-relative-timestamp, .timestamp, [data-e2e-conversation-timestamp]');
+      var snippet = (snippetEl && snippetEl.textContent ? snippetEl.textContent : '').trim();
+      var stamp = (timeEl && timeEl.textContent ? timeEl.textContent : '').trim();
+      var sig = (isUnread ? 'U:' : 'R:') + snippet.length + ':' + snippet.slice(0, 24) + ':' + stamp;
+
+      var prevSig = seenThreads[sender];
+      seenThreads[sender] = sig;
+
+      if (seeded && isUnread && prevSig !== sig) {
+        foundNew = true;
+        emitToHost(sender, snippet);
+      }
+    }
+    return foundNew;
+  }
+
+  setInterval(function () {
+    try {
+      var curTitle = document.title || '';
+      var curCount = parseTitleUnreadCount(curTitle);
+      var domCaught = scanGoogleMessagesDom();
+
+      if (!seeded) {
+        if (Date.now() - bootMs >= 4200) {
+          seeded = true;
+          if (curCount >= 0) lastTitleUnreadCount = curCount;
+        } else if (curCount >= 0) {
+          lastTitleUnreadCount = curCount;
+        }
+        return;
+      }
+
+      if (curCount >= 0) {
+        if (curCount > lastTitleUnreadCount && !domCaught) {
+          emitToHost('New Message', 'text');
+        }
+        lastTitleUnreadCount = curCount;
+      }
+    } catch (_) {}
+  }, 2000);
+})();
+"#;
 
 #[derive(Debug, Clone, Serialize)]
 pub struct IncomingMessageBannerPayload {
@@ -1005,15 +1250,111 @@ fn position_shell_windows(app: &AppHandle, state: &AppState) {
     }
 }
 
-fn open_or_toggle_messages_window(
+fn handle_web_message_alert(app: &AppHandle, raw_json: &str) {
+    let Ok(alert) = serde_json::from_str::<WebMessageAlert>(raw_json) else {
+        return;
+    };
+    let st = app.state::<AppState>();
+    let now_ms = now_epoch_ms();
+    let now_sec = (now_ms / 1000) as i64;
+    let id = 900_000_000i64 + st.web_notif_seq.fetch_add(1, Ordering::SeqCst) as i64;
+
+    let sender = if alert.sender.trim().is_empty() {
+        alert.platform.clone()
+    } else {
+        alert.sender.trim().to_string()
+    };
+    let platform = if alert.platform.trim().is_empty() {
+        "Google Messages".to_string()
+    } else {
+        alert.platform.trim().to_string()
+    };
+    let kind = if alert.kind.trim().is_empty() {
+        "text".to_string()
+    } else {
+        alert.kind.trim().to_string()
+    };
+    let single_format = if alert.format.trim().is_empty() {
+        "1 Text Message".to_string()
+    } else {
+        alert.format.trim().to_string()
+    };
+    let accent = if alert.accent.trim().is_empty() {
+        "#0a84ff".to_string()
+    } else {
+        alert.accent.trim().to_string()
+    };
+
+    let notif = WindowsNotification {
+        id,
+        app: platform.clone(),
+        title: sender.clone(),
+        // Privacy guarantee: never expose message body text
+        body: String::new(),
+        arrival_unix_sec: now_sec,
+        accent: accent.clone(),
+        is_message: true,
+        sender: sender.clone(),
+        message_format: single_format.clone(),
+        message_kind: kind,
+    };
+
+    // Merge rapid bursts from the same sender + platform within 15s (e.g. "3 Text Messages")
+    let prev_ms = st.web_msg_last_ms.swap(now_ms, Ordering::SeqCst);
+    let format_label = if let Ok(mut burst) = st.web_msg_burst.lock() {
+        let same_thread = now_ms.saturating_sub(prev_ms) <= 15_000
+            && burst
+                .first()
+                .map(|b| b.sender == sender && b.app == platform)
+                .unwrap_or(false);
+        if same_thread {
+            burst.push(notif.clone());
+        } else {
+            burst.clear();
+            burst.push(notif.clone());
+        }
+        let refs: Vec<&WindowsNotification> = burst.iter().collect();
+        summarize_message_batch(&refs)
+    } else {
+        single_format
+    };
+
+    // Record in in-memory feed so Notification Center & Dock unread badge update immediately
+    if let Ok(mut list) = st.web_notifications.lock() {
+        list.insert(0, notif);
+        if list.len() > 30 {
+            list.truncate(30);
+        }
+    }
+
+    show_incoming_message_banner(
+        app,
+        &st,
+        IncomingMessageBannerPayload {
+            sender,
+            platform,
+            format_label,
+            accent,
+            is_message: true,
+        },
+    );
+}
+
+fn ensure_messages_window(
     app: &AppHandle,
     toggle_if_visible: bool,
+    start_hidden: bool,
 ) -> Result<(), String> {
     if let Some(win) = app.get_window("messages") {
+        if start_hidden {
+            return Ok(());
+        }
         let visible = win.is_visible().unwrap_or(false);
         if toggle_if_visible && visible {
             let _ = win.hide();
+            let _ = win.set_skip_taskbar(true);
         } else {
+            let _ = win.set_skip_taskbar(false);
             let _ = win.unminimize();
             let _ = win.show();
             let _ = win.set_focus();
@@ -1039,6 +1380,8 @@ fn open_or_toggle_messages_window(
         .transparent(false)
         .resizable(true)
         .center()
+        .visible(!start_hidden)
+        .skip_taskbar(start_hidden)
         .background_color(bg)
         .build()
         .map_err(|e| format!("Failed to create Messages window: {e}"))?;
@@ -1071,7 +1414,16 @@ fn open_or_toggle_messages_window(
             .map_err(|e| format!("Invalid default Messages URL: {e}"))?;
         WebviewUrl::External(parsed)
     };
-    let pane_builder = WebviewBuilder::new("messages-pane", pane_url).background_color(bg);
+    let title_app = app.clone();
+    let pane_builder = WebviewBuilder::new("messages-pane", pane_url)
+        .user_agent(DESKTOP_USER_AGENT)
+        .background_color(bg)
+        .initialization_script(MESSAGES_NOTIFICATION_BRIDGE_JS)
+        .on_document_title_changed(move |_webview, title| {
+            if let Some(payload) = title.strip_prefix("__MYMACOS_NOTIFY__:") {
+                handle_web_message_alert(&title_app, payload);
+            }
+        });
 
     win.add_child(
         pane_builder,
@@ -1087,17 +1439,27 @@ fn open_or_toggle_messages_window(
             sync_messages_layout(&resize_app);
         }
         WindowEvent::CloseRequested { api, .. } => {
-            // Hide instead of destroying so live synced messaging stays connected in the background
+            // Hide instead of destroying so live synced Google Messages stays connected in the background
             api.prevent_close();
             let _ = close_win.hide();
+            let _ = close_win.set_skip_taskbar(true);
         }
         _ => {}
     });
 
-    let _ = win.show();
-    let _ = win.set_focus();
+    if !start_hidden {
+        let _ = win.show();
+        let _ = win.set_focus();
+    }
     sync_messages_layout(app);
     Ok(())
+}
+
+fn open_or_toggle_messages_window(
+    app: &AppHandle,
+    toggle_if_visible: bool,
+) -> Result<(), String> {
+    ensure_messages_window(app, toggle_if_visible, false)
 }
 
 fn toggle_window_by_label(app: &AppHandle, label: &str) {
@@ -1438,6 +1800,7 @@ fn messages_window_action(
     match action.as_str() {
         "close" => {
             let _ = win.hide();
+            let _ = win.set_skip_taskbar(true);
         }
         "minimize" => {
             // Minimizing Messages turns it into a compact, movable always-on-top floating widget
@@ -1582,10 +1945,22 @@ fn store_open_ms_page(product_id: Option<String>) {
 }
 
 #[tauri::command]
-async fn list_windows_notifications() -> Vec<WindowsNotification> {
-    tauri::async_runtime::spawn_blocking(win_shell::list_windows_notifications)
+async fn list_windows_notifications(
+    state: tauri::State<'_, AppState>,
+) -> Result<Vec<WindowsNotification>, String> {
+    let mut combined = tauri::async_runtime::spawn_blocking(win_shell::list_windows_notifications)
         .await
-        .unwrap_or_default()
+        .unwrap_or_default();
+    if let Ok(web) = state.web_notifications.lock() {
+        combined.extend(web.iter().cloned());
+    }
+    combined.sort_by(|a, b| {
+        b.arrival_unix_sec
+            .cmp(&a.arrival_unix_sec)
+            .then_with(|| b.id.cmp(&a.id))
+    });
+    combined.truncate(36);
+    Ok(combined)
 }
 
 #[tauri::command]
@@ -1812,6 +2187,10 @@ pub fn run() {
         messages_mini_mode: AtomicBool::new(false),
         messages_saved_bounds: Mutex::new(None),
         last_active_app: Mutex::new(None),
+        web_notifications: Mutex::new(Vec::new()),
+        web_notif_seq: AtomicU64::new(1),
+        web_msg_burst: Mutex::new(Vec::new()),
+        web_msg_last_ms: AtomicU64::new(0),
         volume_percent: Mutex::new(68),
         brightness_percent: Mutex::new(84),
         active_msg_embed: Mutex::new(None),
@@ -1847,6 +2226,17 @@ pub fn run() {
                 let _ = settle_handle.run_on_main_thread(move || {
                     let st = h2.state::<AppState>();
                     position_shell_windows(&h2, &st);
+                });
+            });
+
+            // Silently pre-warm Messages WebView completely hidden in the background so live
+            // Google Messages / WhatsApp / Discord alerts arrive immediately without ever popping up on startup
+            let prewarm_handle = handle.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_millis(3800));
+                let h_pw = prewarm_handle.clone();
+                tauri::async_runtime::spawn(async move {
+                    let _ = ensure_messages_window(&h_pw, false, true);
                 });
             });
 
