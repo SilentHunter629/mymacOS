@@ -407,6 +407,14 @@ mod platform {
             "phone_link" => launch_target("ms-phone:"),
             "wifi_settings" => launch_target("ms-settings:network-wifi"),
             "bluetooth_settings" => launch_target("ms-settings:bluetooth"),
+            "display_settings" => launch_target("ms-settings:display"),
+            "sound_settings" => launch_target("ms-settings:sound"),
+            "power_settings" => launch_target("ms-settings:powersleep"),
+            "touchpad_settings" => launch_target("ms-settings:devices-touchpad"),
+            "storage_settings" => launch_target("ms-settings:storagesense"),
+            "windows_update" => launch_target("ms-settings:windowsupdate"),
+            "windows_security" => launch_target("windowsdefender:"),
+            "personalization_settings" => launch_target("ms-settings:personalization-background"),
             "nvidia_panel" => launch_target("shell:AppsFolder\\NVIDIACorp.NVIDIAControlPanel_56jybvy8sckqj!NVIDIACorp.NVIDIAControlPanel"),
             "toggle_windows_dark_mode" => {
                 let script = "$p='HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize'; $v=(Get-ItemProperty -Path $p -Name AppsUseLightTheme).AppsUseLightTheme; $n=if($v -eq 1){0}else{1}; Set-ItemProperty -Path $p -Name AppsUseLightTheme -Value $n; Set-ItemProperty -Path $p -Name SystemUsesLightTheme -Value $n";

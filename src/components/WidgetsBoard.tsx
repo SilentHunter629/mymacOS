@@ -6,8 +6,6 @@ import {
   Cpu,
   HardDrive,
   Minus,
-  Pencil,
-  Plus,
   Rocket,
   SlidersHorizontal,
   StickyNote,
@@ -45,6 +43,12 @@ export interface DesktopWidget {
   launchTarget?: string;
 }
 
+interface ContextMenuState {
+  x: number;
+  y: number;
+  widgetId: string | null;
+}
+
 const STORAGE_KEY = 'mymacos.desktop.widgets.v1';
 
 const DEFAULT_WIDGETS: DesktopWidget[] = [
@@ -69,7 +73,7 @@ const SHORTCUT_PRESETS = [
   { label: 'Windows Settings', target: 'ms-settings:' },
 ];
 
-function loadWidgets(): DesktopWidget[] {
+export function loadStoredWidgets(): DesktopWidget[] {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
@@ -82,13 +86,23 @@ function loadWidgets(): DesktopWidget[] {
   return DEFAULT_WIDGETS;
 }
 
+export function saveStoredWidgets(widgets: DesktopWidget[]): void {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(widgets));
+    window.dispatchEvent(new Event('mymacos-widgets-updated'));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
 export const WidgetsBoard: React.FC = () => {
-  const [widgets, setWidgets] = useState<DesktopWidget[]>(loadWidgets);
+  const [widgets, setWidgets] = useState<DesktopWidget[]>(loadStoredWidgets);
   const [telemetry, setTelemetry] = useState<SystemTelemetry | null>(null);
   const [now, setNow] = useState(() => new Date());
   const [editMode, setEditMode] = useState(false);
   const [galleryOpen, setGalleryOpen] = useState(false);
   const [galleryTab, setGalleryTab] = useState<'system' | 'custom'>('system');
+  const [ctxMenu, setCtxMenu] = useState<ContextMenuState | null>(null);
 
   // Custom Widget Builder state
   const [customTitle, setCustomTitle] = useState('My Lenovo Card');
@@ -102,9 +116,19 @@ export const WidgetsBoard: React.FC = () => {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(widgets));
     } catch {
-      // Ignore storage quota errors
+      // Ignore storage errors
     }
   }, [widgets]);
+
+  useEffect(() => {
+    const sync = () => setWidgets(loadStoredWidgets());
+    window.addEventListener('storage', sync);
+    window.addEventListener('mymacos-widgets-updated', sync);
+    return () => {
+      window.removeEventListener('storage', sync);
+      window.removeEventListener('mymacos-widgets-updated', sync);
+    };
+  }, []);
 
   useEffect(() => {
     const t = setInterval(() => setNow(new Date()), 1000);
@@ -128,6 +152,36 @@ export const WidgetsBoard: React.FC = () => {
       clearInterval(id);
     };
   }, []);
+
+  // Dismiss right-click context menu when clicking anywhere outside it
+  useEffect(() => {
+    if (!ctxMenu) return;
+    const onPointerDown = (e: PointerEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (!target?.closest('[data-widget-ctx]')) {
+        setCtxMenu(null);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setCtxMenu(null);
+    };
+    document.addEventListener('pointerdown', onPointerDown, true);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown, true);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [ctxMenu]);
+
+  const openContextMenu = (e: React.MouseEvent, widgetId: string | null) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const menuW = 216;
+    const menuH = widgetId ? 170 : 210;
+    const x = Math.min(e.clientX, Math.max(8, window.innerWidth - menuW - 8));
+    const y = Math.min(e.clientY, Math.max(8, window.innerHeight - menuH - 8));
+    setCtxMenu({ x, y, widgetId });
+  };
 
   const triggerTarget = async (target: string) => {
     if (target === 'action:explorer') return runSystemAction('explorer');
@@ -182,6 +236,14 @@ export const WidgetsBoard: React.FC = () => {
 
   const removeWidget = (id: string) => {
     setWidgets((prev) => prev.filter((w) => w.id !== id));
+  };
+
+  const toggleWidgetSize = (id: string) => {
+    setWidgets((prev) =>
+      prev.map((w) =>
+        w.id === id ? { ...w, size: w.size === 'small' ? 'wide' : 'small' } : w
+      )
+    );
   };
 
   const updateNote = (id: string, text: string) => {
@@ -257,34 +319,29 @@ export const WidgetsBoard: React.FC = () => {
   };
 
   return (
-    <div className="w-full h-full p-2 select-none flex flex-col gap-2.5 overflow-y-auto">
-      {/* Subtle Desktop Widget Controls */}
-      <div className="flex items-center gap-1.5">
-        <button
-          type="button"
-          onClick={() => setGalleryOpen(true)}
-          className="px-2.5 py-1 rounded-full liquid-glass text-[11.5px] font-medium flex items-center gap-1 hover:brightness-110 cursor-pointer"
-        >
-          <Plus className="w-3.5 h-3.5" />
-          Add Widget
-        </button>
-        <button
-          type="button"
-          onClick={() => setEditMode((p) => !p)}
-          className={`px-2.5 py-1 rounded-full text-[11.5px] font-medium flex items-center gap-1 cursor-pointer ${
-            editMode ? 'bg-[#0a84ff] text-white' : 'liquid-glass hover:brightness-110'
-          }`}
-        >
-          <Pencil className="w-3 h-3" />
-          {editMode ? 'Done' : 'Edit'}
-        </button>
-      </div>
+    <div
+      className="w-full h-full p-2 select-none flex flex-col gap-2.5 overflow-y-auto"
+      onContextMenu={(e) => openContextMenu(e, null)}
+    >
+      {/* Only show Done pill while actively in Edit Mode (Desktop stays uncluttered otherwise!) */}
+      {editMode && (
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setEditMode(false)}
+            className="px-3 py-1 rounded-full bg-[#0a84ff] text-white text-[12px] font-medium shadow cursor-pointer"
+          >
+            Done Editing Widgets
+          </button>
+        </div>
+      )}
 
-      {/* macOS Liquid Glass Widget Grid */}
+      {/* Clean macOS Liquid Glass Widget Grid (Right-click anywhere to add/customize) */}
       <div className="grid grid-cols-2 gap-3 max-w-[440px]">
         {widgets.map((w) => (
           <div
             key={w.id}
+            onContextMenu={(e) => openContextMenu(e, w.id)}
             className={`relative rounded-[22px] p-3.5 liquid-glass-elevated transition-transform ${
               w.size === 'wide' ? 'col-span-2' : 'col-span-1'
             }`}
@@ -438,6 +495,107 @@ export const WidgetsBoard: React.FC = () => {
         ))}
       </div>
 
+      {/* Native PC Right-Click macOS Liquid Glass Context Menu */}
+      {ctxMenu && (
+        <div
+          data-widget-ctx
+          style={{ left: ctxMenu.x, top: ctxMenu.y }}
+          className="fixed w-52 rounded-[13px] p-1 liquid-glass-elevated animate-glass-reveal z-50 text-[12.5px]"
+        >
+          {ctxMenu.widgetId ? (
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  toggleWidgetSize(ctxMenu.widgetId!);
+                  setCtxMenu(null);
+                }}
+                className="w-full text-left px-2.5 py-1.5 rounded-[7px] hover:bg-[#0a84ff] hover:text-white cursor-pointer"
+              >
+                Toggle Size (Small / Wide)
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setEditMode((p) => !p);
+                  setCtxMenu(null);
+                }}
+                className="w-full text-left px-2.5 py-1.5 rounded-[7px] hover:bg-[#0a84ff] hover:text-white cursor-pointer"
+              >
+                {editMode ? 'Done Editing Widgets' : 'Edit Widgets'}
+              </button>
+              <div className="my-1 border-t border-white/15" />
+              <button
+                type="button"
+                onClick={() => {
+                  removeWidget(ctxMenu.widgetId!);
+                  setCtxMenu(null);
+                }}
+                className="w-full text-left px-2.5 py-1.5 rounded-[7px] hover:bg-rose-500 hover:text-white text-rose-300 cursor-pointer"
+              >
+                Remove Widget
+              </button>
+            </>
+          ) : (
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  setGalleryTab('system');
+                  setGalleryOpen(true);
+                  setCtxMenu(null);
+                }}
+                className="w-full text-left px-2.5 py-1.5 rounded-[7px] hover:bg-[#0a84ff] hover:text-white cursor-pointer"
+              >
+                Edit / Add Widgets...
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setGalleryTab('custom');
+                  setGalleryOpen(true);
+                  setCtxMenu(null);
+                }}
+                className="w-full text-left px-2.5 py-1.5 rounded-[7px] hover:bg-[#0a84ff] hover:text-white cursor-pointer"
+              >
+                Create Custom Widget...
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setEditMode((p) => !p);
+                  setCtxMenu(null);
+                }}
+                className="w-full text-left px-2.5 py-1.5 rounded-[7px] hover:bg-[#0a84ff] hover:text-white cursor-pointer"
+              >
+                {editMode ? 'Done Editing Widgets' : 'Arrange / Remove Widgets'}
+              </button>
+              <div className="my-1 border-t border-white/15" />
+              <button
+                type="button"
+                onClick={() => {
+                  setCtxMenu(null);
+                  runSystemAction('explorer');
+                }}
+                className="w-full text-left px-2.5 py-1.5 rounded-[7px] hover:bg-[#0a84ff] hover:text-white cursor-pointer"
+              >
+                Open Files
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setCtxMenu(null);
+                  toggleShellWindow('settings');
+                }}
+                className="w-full text-left px-2.5 py-1.5 rounded-[7px] hover:bg-[#0a84ff] hover:text-white cursor-pointer"
+              >
+                Change Wallpaper &amp; Settings...
+              </button>
+            </>
+          )}
+        </div>
+      )}
+
       {/* macOS-Style Widget Gallery & Custom Widget Builder Modal */}
       {galleryOpen && (
         <div
@@ -462,7 +620,6 @@ export const WidgetsBoard: React.FC = () => {
               </button>
             </div>
 
-            {/* Segmented Mode Switch */}
             <div className="grid grid-cols-2 p-0.5 rounded-xl bg-white/10 text-[12px] font-medium">
               <button
                 type="button"
