@@ -62,6 +62,18 @@ export const MenuBar: React.FC<MenuBarProps> = ({
     };
   }, []);
 
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onPointerDown = (e: PointerEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (!target?.closest('[data-mymacos-menu]')) {
+        setMenuOpen(false);
+      }
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    return () => document.removeEventListener('pointerdown', onPointerDown);
+  }, [menuOpen]);
+
   const handleAction = async (action: string) => {
     setMenuOpen(false);
     await runSystemAction(action);
@@ -73,7 +85,7 @@ export const MenuBar: React.FC<MenuBarProps> = ({
     <div className="relative w-full h-[30px] px-3.5 flex items-center justify-between text-[13px] font-medium liquid-glass border-x-0 border-t-0 select-none">
       {/* Left: Crisp monochrome emblem + Active App + Native macOS Menu Items */}
       <div className="flex items-center gap-3.5 min-w-0">
-        <div className="relative">
+        <div className="relative" data-mymacos-menu>
           <button
             type="button"
             onClick={() => setMenuOpen((prev) => !prev)}

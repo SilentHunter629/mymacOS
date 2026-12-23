@@ -133,14 +133,22 @@ export const App: React.FC = () => {
         )}
 
         {showCC && (
-          <div className="absolute top-2 right-2 w-[340px] z-40">
-            <ControlCenter
-              onThemeChange={setGlassTheme}
-              onOpenMessages={() => {
-                setShowCC(false);
-                setShowMessages(true);
-              }}
-            />
+          <div
+            className="absolute inset-0 z-40"
+            onClick={() => setShowCC(false)}
+          >
+            <div
+              className="absolute top-2 right-2 w-[340px]"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <ControlCenter
+                onThemeChange={setGlassTheme}
+                onOpenMessages={() => {
+                  setShowCC(false);
+                  setShowMessages(true);
+                }}
+              />
+            </div>
           </div>
         )}
 
