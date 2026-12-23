@@ -7,6 +7,7 @@ import {
   GpuMonitorIcon,
   LaunchpadIcon,
   MessagesIcon,
+  MissionControlIcon,
   SettingsIcon,
   TerminalIcon,
   TrashIcon,
@@ -109,6 +110,12 @@ export const Dock: React.FC<DockProps> = ({
       onClick: () => runSystemAction('explorer'),
     },
     {
+      id: 'mission-control',
+      label: 'Mission Control (Win + Tab)',
+      icon: <MissionControlIcon className="w-full h-full" />,
+      onClick: () => runSystemAction('mission_control'),
+    },
+    {
       id: 'launchpad',
       label: 'Spotlight & Apps',
       icon: <LaunchpadIcon className="w-full h-full" />,
@@ -151,14 +158,14 @@ export const Dock: React.FC<DockProps> = ({
     },
     {
       id: 'settings',
-      label: 'mymacOS Settings',
+      label: 'System Settings',
       icon: <SettingsIcon className="w-full h-full" />,
       onClick: () => (onOpenSettings ? onOpenSettings() : toggleShellWindow('settings')),
     },
   ];
 
-  // Show up to 4 additional live Windows apps not already pinned
-  const pinnedProcessTokens = ['explorer', 'edge', 'chrome', 'windowsterminal', 'code', 'mymacos'];
+  // Show up to 4 additional live Windows apps with their REAL extracted .exe icons!
+  const pinnedProcessTokens = ['explorer', 'edge', 'chrome', 'firefox', 'windowsterminal', 'code', 'mymacos'];
   const dynamicItems: DockItem[] = runningWindows
     .filter(
       (w) =>
@@ -168,7 +175,18 @@ export const Dock: React.FC<DockProps> = ({
     .map((w) => ({
       id: `win-${w.hwnd}`,
       label: w.title || w.process_name,
-      icon: <GenericWindowIcon label={w.title || w.process_name} className="w-full h-full" />,
+      icon: w.icon_data_url ? (
+        <div className="w-full h-full rounded-[13px] liquid-pill p-1.5 flex items-center justify-center shadow-md">
+          <img
+            src={w.icon_data_url}
+            alt={w.title || w.process_name}
+            className="w-full h-full object-contain drop-shadow"
+            draggable={false}
+          />
+        </div>
+      ) : (
+        <GenericWindowIcon label={w.title || w.process_name} className="w-full h-full" />
+      ),
       running: true,
       onClick: () => focusWindow(w.hwnd),
     }));

@@ -36,6 +36,7 @@ export interface RunningWindow {
   title: string;
   process_name: string;
   exe_path: string;
+  icon_data_url?: string | null;
   is_minimized: boolean;
   is_focused: boolean;
 }
@@ -56,6 +57,8 @@ export interface ShellConfig {
   show_hw_telemetry: boolean;
   default_message_channel: string;
   default_browser: DefaultBrowser;
+  glass_tint: string;
+  glass_clarity: number;
 }
 
 export function isTauriRuntime(): boolean {
@@ -184,6 +187,8 @@ export async function getShellConfig(): Promise<ShellConfig> {
       show_hw_telemetry: true,
       default_message_channel: 'google-messages',
       default_browser: 'edge',
+      glass_tint: 'clear',
+      glass_clarity: 78,
     };
   }
   return invoke<ShellConfig>('get_shell_config');

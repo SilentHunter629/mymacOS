@@ -14,6 +14,14 @@ fn default_browser_name() -> String {
     "edge".into()
 }
 
+fn default_glass_tint() -> String {
+    "clear".into()
+}
+
+fn default_glass_clarity() -> u8 {
+    78
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ShellConfig {
     pub taskbar_hidden: bool,
@@ -24,6 +32,10 @@ pub struct ShellConfig {
     pub default_message_channel: String,
     #[serde(default = "default_browser_name")]
     pub default_browser: String,
+    #[serde(default = "default_glass_tint")]
+    pub glass_tint: String,
+    #[serde(default = "default_glass_clarity")]
+    pub glass_clarity: u8,
 }
 
 impl Default for ShellConfig {
@@ -36,6 +48,8 @@ impl Default for ShellConfig {
             show_hw_telemetry: true,
             default_message_channel: "google-messages".into(),
             default_browser: "edge".into(),
+            glass_tint: "clear".into(),
+            glass_clarity: 78,
         }
     }
 }
@@ -163,6 +177,13 @@ fn position_shell_windows(app: &AppHandle, state: &AppState) {
         let wid_h = (logical_h - 148.0).max(400.0);
         let _ = widgets.set_size(LogicalSize::new(wid_w, wid_h));
         let _ = widgets.set_position(LogicalPosition::new(18.0, 48.0));
+    }
+
+    if let Some(nc) = app.get_webview_window("notification-center") {
+        let nc_w = 352.0;
+        let nc_h = (logical_h - 110.0).clamp(480.0, 740.0);
+        let _ = nc.set_size(LogicalSize::new(nc_w, nc_h));
+        let _ = nc.set_position(LogicalPosition::new((logical_w - nc_w - 8.0).max(0.0), 38.0));
     }
 }
 
@@ -445,8 +466,8 @@ pub fn run() {
             let app_state = app.state::<AppState>();
             position_shell_windows(&handle, &app_state);
 
-            // Auto-hide Control Center & Spotlight when they lose focus
-            for label in ["control-center", "spotlight"] {
+            // Auto-hide Control Center, Notification Center & Spotlight when they lose focus
+            for label in ["control-center", "notification-center", "spotlight"] {
                 if let Some(win) = app.get_webview_window(label) {
                     let win_clone = win.clone();
                     win.on_window_event(move |event| {

@@ -7,7 +7,9 @@ import { Spotlight } from './components/Spotlight';
 import { MessagesApp } from './components/MessagesApp';
 import { SettingsApp } from './components/SettingsApp';
 import { WidgetsBoard } from './components/WidgetsBoard';
+import { NotificationCenter } from './components/NotificationCenter';
 import { getShellConfig, isTauriRuntime } from './lib/tauriBridge';
+import { applyLiquidGlassVars } from './lib/liquidGlassTheme';
 
 export const App: React.FC = () => {
   const [windowLabel, setWindowLabel] = useState<string>('desktop-preview');
@@ -15,6 +17,7 @@ export const App: React.FC = () => {
 
   // Interactive preview starts cleanly on the Desktop Home Screen
   const [showCC, setShowCC] = useState(false);
+  const [showNC, setShowNC] = useState(false);
   const [showSpotlight, setShowSpotlight] = useState(false);
   const [showMessages, setShowMessages] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
@@ -28,9 +31,17 @@ export const App: React.FC = () => {
         setWindowLabel('desktop-preview');
       }
     }
-    getShellConfig()
-      .then((c) => setGlassTheme(c.glass_theme))
-      .catch(() => {});
+    const syncGlass = () => {
+      getShellConfig()
+        .then((c) => {
+          setGlassTheme(c.glass_theme);
+          applyLiquidGlassVars(c.glass_tint || 'clear', c.glass_clarity ?? 78, c.glass_theme);
+        })
+        .catch(() => {});
+    };
+    syncGlass();
+    const id = setInterval(syncGlass, 1800);
+    return () => clearInterval(id);
   }, []);
 
   useEffect(() => {
@@ -69,6 +80,14 @@ export const App: React.FC = () => {
     return (
       <div className={`w-full h-full ${themeClass}`}>
         <ControlCenter onThemeChange={setGlassTheme} />
+      </div>
+    );
+  }
+
+  if (windowLabel === 'notification-center') {
+    return (
+      <div className={`w-full h-full ${themeClass}`}>
+        <NotificationCenter />
       </div>
     );
   }
@@ -117,7 +136,14 @@ export const App: React.FC = () => {
       }}
     >
       <MenuBar
-        onToggleControlCenter={() => setShowCC((p) => !p)}
+        onToggleControlCenter={() => {
+          setShowNC(false);
+          setShowCC((p) => !p);
+        }}
+        onToggleNotificationCenter={() => {
+          setShowCC(false);
+          setShowNC((p) => !p);
+        }}
         onToggleSpotlight={() => setShowSpotlight((p) => !p)}
         onOpenMessages={() => setShowMessages(true)}
         onOpenSettings={() => setShowSettings(true)}
@@ -127,6 +153,22 @@ export const App: React.FC = () => {
         <div className="w-full max-w-[460px] h-full">
           <WidgetsBoard />
         </div>
+        {showNC && (
+          <div className="absolute inset-0 z-40" onClick={() => setShowNC(false)}>
+            <div
+              className="absolute top-2 right-2 w-[348px] h-[540px]"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <NotificationCenter
+                onOpenWindow={(label) => {
+                  setShowNC(false);
+                  if (label === 'messages') setShowMessages(true);
+                  if (label === 'settings') setShowSettings(true);
+                }}
+              />
+            </div>
+          </div>
+        )}
         {showMessages && (
           <div className="w-full max-w-[920px] h-[560px]">
             <MessagesApp onClose={() => setShowMessages(false)} />

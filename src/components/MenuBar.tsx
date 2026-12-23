@@ -9,6 +9,7 @@ import {
 
 interface MenuBarProps {
   onToggleControlCenter?: () => void;
+  onToggleNotificationCenter?: () => void;
   onToggleSpotlight?: () => void;
   onOpenMessages?: () => void;
   onOpenSettings?: () => void;
@@ -17,6 +18,7 @@ interface MenuBarProps {
 
 export const MenuBar: React.FC<MenuBarProps> = ({
   onToggleControlCenter,
+  onToggleNotificationCenter,
   onToggleSpotlight,
   onOpenMessages,
   onOpenSettings,
@@ -275,11 +277,12 @@ export const MenuBar: React.FC<MenuBarProps> = ({
         <button
           type="button"
           onClick={() =>
-            onToggleControlCenter
-              ? onToggleControlCenter()
-              : toggleShellWindow('control-center')
+            onToggleNotificationCenter
+              ? onToggleNotificationCenter()
+              : toggleShellWindow('notification-center')
           }
           className="tabular-nums opacity-95 hover:opacity-100 cursor-pointer"
+          title="Notification Center"
         >
           {clock}
         </button>

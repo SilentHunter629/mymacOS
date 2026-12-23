@@ -116,6 +116,20 @@
         "resizable": false,
         "shadow": false,
         "visible": true
+      },
+      {
+        "label": "notification-center",
+        "title": "mymacOS Notification Center",
+        "url": "index.html",
+        "width": 352,
+        "height": 640,
+        "decorations": false,
+        "transparent": true,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "resizable": false,
+        "shadow": false,
+        "visible": false
       }
     ],
     "security": {

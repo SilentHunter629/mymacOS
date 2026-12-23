@@ -247,6 +247,22 @@ export const TrashIcon: React.FC<IconProps> = ({ className = 'w-12 h-12' }) => (
   </svg>
 );
 
+export const MissionControlIcon: React.FC<IconProps> = ({ className = 'w-12 h-12' }) => (
+  <svg viewBox="0 0 64 64" className={className} fill="none">
+    <defs>
+      <linearGradient id="mcBg" x1="4" y1="4" x2="60" y2="60" gradientUnits="userSpaceOnUse">
+        <stop offset="0%" stopColor="#1e293b" />
+        <stop offset="100%" stopColor="#0f172a" />
+      </linearGradient>
+    </defs>
+    <rect x="2" y="2" width="60" height="60" rx="14" fill="url(#mcBg)" />
+    <rect x="10" y="13" width="21" height="15" rx="3.5" fill="#38bdf8" fillOpacity="0.9" />
+    <rect x="35" y="13" width="19" height="15" rx="3.5" fill="#818cf8" fillOpacity="0.88" />
+    <rect x="16" y="34" width="32" height="17" rx="4" fill="#f8fafc" fillOpacity="0.9" />
+    <rect x="2.5" y="2.5" width="59" height="59" rx="13.5" stroke="white" strokeOpacity="0.45" />
+  </svg>
+);
+
 export const GenericWindowIcon: React.FC<{ label: string; className?: string }> = ({
   label,
   className = 'w-12 h-12',

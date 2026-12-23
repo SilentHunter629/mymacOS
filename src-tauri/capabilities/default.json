@@ -9,7 +9,8 @@
     "spotlight",
     "messages",
     "settings",
-    "widgets"
+    "widgets",
+    "notification-center"
   ],
   "permissions": [
     "core:default",

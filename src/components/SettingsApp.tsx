@@ -37,6 +37,7 @@ import {
   loadStoredWidgets,
   saveStoredWidgets,
 } from './WidgetsBoard';
+import { applyLiquidGlassVars, GLASS_TINT_PRESETS } from '../lib/liquidGlassTheme';
 
 type SettingsSectionId =
   | 'general'
@@ -376,11 +377,11 @@ export const SettingsApp: React.FC<SettingsAppProps> = ({ onClose, onThemeChange
               </div>
             )}
 
-            {/* 4. APPEARANCE */}
+            {/* 4. APPEARANCE — Liquid Glass Color Tint & Clarity Customizer */}
             {section === 'appearance' && (
               <div className="space-y-3">
                 <div className="rounded-2xl p-4 liquid-pill space-y-3">
-                  <div className="font-semibold">Liquid Glass Theme</div>
+                  <div className="font-semibold">Liquid Glass Mode</div>
                   <div className="grid grid-cols-2 gap-2.5">
                     {(['dark', 'light'] as const).map((mode) => (
                       <button
@@ -389,7 +390,9 @@ export const SettingsApp: React.FC<SettingsAppProps> = ({ onClose, onThemeChange
                         onClick={() => {
                           if (!config) return;
                           onThemeChange?.(mode);
-                          saveConfig({ ...config, glass_theme: mode });
+                          const next = { ...config, glass_theme: mode };
+                          applyLiquidGlassVars(next.glass_tint, next.glass_clarity, mode);
+                          saveConfig(next);
                           runSystemAction('toggle_windows_dark_mode');
                         }}
                         className={`p-3 rounded-xl border text-left cursor-pointer ${
@@ -406,6 +409,92 @@ export const SettingsApp: React.FC<SettingsAppProps> = ({ onClose, onThemeChange
                     ))}
                   </div>
                 </div>
+
+                <div className="rounded-2xl p-4 liquid-pill space-y-3">
+                  <div className="flex items-center justify-between">
+                    <span className="font-semibold">Liquid Glass Color Tint</span>
+                    <label className="flex items-center gap-1.5 text-[11.5px] opacity-80 cursor-pointer">
+                      <span>Custom</span>
+                      <input
+                        type="color"
+                        value={
+                          config?.glass_tint?.startsWith('#') ? config.glass_tint : '#38bdf8'
+                        }
+                        onChange={(e) => {
+                          if (!config) return;
+                          const next = { ...config, glass_tint: e.target.value };
+                          applyLiquidGlassVars(
+                            next.glass_tint,
+                            next.glass_clarity,
+                            next.glass_theme
+                          );
+                          saveConfig(next);
+                        }}
+                        className="w-6 h-6 rounded-full cursor-pointer bg-transparent border-0"
+                      />
+                    </label>
+                  </div>
+                  <div className="grid grid-cols-4 gap-2">
+                    {GLASS_TINT_PRESETS.map((preset) => {
+                      const active = (config?.glass_tint ?? 'clear') === preset.id;
+                      return (
+                        <button
+                          key={preset.id}
+                          type="button"
+                          onClick={() => {
+                            if (!config) return;
+                            const next = { ...config, glass_tint: preset.id };
+                            applyLiquidGlassVars(
+                              next.glass_tint,
+                              next.glass_clarity,
+                              next.glass_theme
+                            );
+                            saveConfig(next);
+                          }}
+                          className={`p-2 rounded-xl border flex flex-col items-center gap-1.5 cursor-pointer ${
+                            active
+                              ? 'border-[#0a84ff] bg-[#0a84ff]/25'
+                              : 'border-white/15 bg-white/6 hover:bg-white/12'
+                          }`}
+                        >
+                          <span
+                            className="w-6 h-6 rounded-full border border-white/50 shadow"
+                            style={{ background: preset.swatch }}
+                          />
+                          <span className="text-[11px] truncate max-w-full">{preset.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div className="pt-1 space-y-1.5">
+                    <div className="flex justify-between text-[12px]">
+                      <span className="opacity-75">Optical Clarity / Refraction</span>
+                      <span className="font-mono opacity-75">{config?.glass_clarity ?? 78}%</span>
+                    </div>
+                    <div className="mac-slider-wrap">
+                      <div
+                        className="mac-slider-fill"
+                        style={{ width: `${config?.glass_clarity ?? 78}%` }}
+                      />
+                      <input
+                        type="range"
+                        min={25}
+                        max={100}
+                        value={config?.glass_clarity ?? 78}
+                        onChange={(e) => {
+                          if (!config) return;
+                          const clarity = Number(e.target.value);
+                          const next = { ...config, glass_clarity: clarity };
+                          applyLiquidGlassVars(next.glass_tint, clarity, next.glass_theme);
+                          saveConfig(next);
+                        }}
+                        className="mac-slider-input"
+                      />
+                    </div>
+                  </div>
+                </div>
+
                 <div className="rounded-2xl p-4 liquid-pill flex items-center justify-between">
                   <div>
                     <div className="font-semibold">Desktop Wallpaper</div>

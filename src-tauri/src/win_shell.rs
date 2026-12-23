@@ -6,6 +6,7 @@ pub struct RunningWindow {
     pub title: String,
     pub process_name: String,
     pub exe_path: String,
+    pub icon_data_url: Option<String>,
     pub is_minimized: bool,
     pub is_focused: bool,
 }
@@ -29,33 +30,245 @@ pub struct GpuTelemetry {
 #[cfg(target_os = "windows")]
 mod platform {
     use super::{GpuTelemetry, InstalledApp, RunningWindow};
+    use std::collections::HashMap;
     use std::ffi::OsStr;
     use std::os::windows::ffi::OsStrExt;
     use std::os::windows::process::CommandExt;
     use std::path::Path;
     use std::process::Command;
-    use windows_sys::Win32::Foundation::{BOOL, HWND, LPARAM, RECT};
+    use std::sync::{Mutex, OnceLock};
+    use windows_sys::Win32::Foundation::{CloseHandle, BOOL, HWND, LPARAM, RECT};
     use windows_sys::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED};
+    use windows_sys::Win32::Graphics::Gdi::{
+        CreateCompatibleDC, DeleteDC, DeleteObject, GetDIBits, BITMAPINFO, BITMAPINFOHEADER,
+        BI_RGB, DIB_RGB_COLORS,
+    };
     use windows_sys::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
     use windows_sys::Win32::System::Shutdown::LockWorkStation;
     use windows_sys::Win32::System::Threading::{
         OpenProcess, QueryFullProcessImageNameW, PROCESS_QUERY_LIMITED_INFORMATION,
     };
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+        SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, VK_LWIN, VK_TAB,
+    };
     use windows_sys::Win32::UI::Shell::{
-        SHAppBarMessage, ABE_TOP, ABM_NEW, ABM_QUERYPOS, ABM_REMOVE, ABM_SETPOS, APPBARDATA,
+        ExtractIconExW, SHAppBarMessage, ABE_TOP, ABM_NEW, ABM_QUERYPOS, ABM_REMOVE, ABM_SETPOS,
+        APPBARDATA,
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        EnumWindows, FindWindowW, GetForegroundWindow, GetWindowLongW, GetWindowTextLengthW,
-        GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindowVisible,
-        SetForegroundWindow, ShowWindow, GWL_EXSTYLE, SW_HIDE, SW_RESTORE, SW_SHOW,
-        WS_EX_TOOLWINDOW,
+        DestroyIcon, EnumWindows, FindWindowW, GetForegroundWindow, GetIconInfo, GetWindowLongW,
+        GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindowVisible,
+        SetForegroundWindow, ShowWindow, GWL_EXSTYLE, HICON, ICONINFO, SW_HIDE, SW_RESTORE,
+        SW_SHOW, WS_EX_TOOLWINDOW,
     };
-    use windows_sys::Win32::Foundation::CloseHandle;
 
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    static ICON_CACHE: OnceLock<Mutex<HashMap<String, Option<String>>>> = OnceLock::new();
 
     fn wide(s: &str) -> Vec<u16> {
         OsStr::new(s).encode_wide().chain(std::iter::once(0)).collect()
+    }
+
+    fn base64_encode(input: &[u8]) -> String {
+        const TABLE: &[u8; 64] =
+            b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        let mut out = String::with_capacity((input.len() + 2) / 3 * 4);
+        for chunk in input.chunks(3) {
+            let b0 = chunk[0] as u32;
+            let b1 = if chunk.len() > 1 { chunk[1] as u32 } else { 0 };
+            let b2 = if chunk.len() > 2 { chunk[2] as u32 } else { 0 };
+            let n = (b0 << 16) | (b1 << 8) | b2;
+            out.push(TABLE[((n >> 18) & 63) as usize] as char);
+            out.push(TABLE[((n >> 12) & 63) as usize] as char);
+            out.push(if chunk.len() > 1 {
+                TABLE[((n >> 6) & 63) as usize] as char
+            } else {
+                '='
+            });
+            out.push(if chunk.len() > 2 {
+                TABLE[(n & 63) as usize] as char
+            } else {
+                '='
+            });
+        }
+        out
+    }
+
+    fn crc32(data: &[u8]) -> u32 {
+        let mut crc: u32 = 0xffff_ffff;
+        for &b in data {
+            crc ^= b as u32;
+            for _ in 0..8 {
+                let mask = (crc & 1).wrapping_neg();
+                crc = (crc >> 1) ^ (0xedb8_8320 & mask);
+            }
+        }
+        !crc
+    }
+
+    fn adler32(data: &[u8]) -> u32 {
+        let mut s1: u32 = 1;
+        let mut s2: u32 = 0;
+        for &b in data {
+            s1 = (s1 + b as u32) % 65521;
+            s2 = (s2 + s1) % 65521;
+        }
+        (s2 << 16) | s1
+    }
+
+    fn encode_rgba_png_data_url(width: u32, height: u32, rgba: &[u8]) -> String {
+        let stride = (width * 4) as usize;
+        let mut raw = Vec::with_capacity((stride + 1) * height as usize);
+        for y in 0..height as usize {
+            raw.push(0); // filter type None
+            raw.extend_from_slice(&rgba[y * stride..(y + 1) * stride]);
+        }
+
+        // Uncompressed zlib stream (stored block) for 32x32 icon (~4.1 KB)
+        let mut z = Vec::with_capacity(raw.len() + 16);
+        z.push(0x78);
+        z.push(0x01);
+        let len = raw.len() as u16;
+        let nlen = !len;
+        z.push(0x01); // final stored block
+        z.extend_from_slice(&len.to_le_bytes());
+        z.extend_from_slice(&nlen.to_le_bytes());
+        z.extend_from_slice(&raw);
+        z.extend_from_slice(&adler32(&raw).to_be_bytes());
+
+        fn push_chunk(out: &mut Vec<u8>, tag: &[u8; 4], payload: &[u8]) {
+            out.extend_from_slice(&(payload.len() as u32).to_be_bytes());
+            let start = out.len();
+            out.extend_from_slice(tag);
+            out.extend_from_slice(payload);
+            let crc = crc32(&out[start..]);
+            out.extend_from_slice(&crc.to_be_bytes());
+        }
+
+        let mut png = Vec::with_capacity(z.len() + 64);
+        png.extend_from_slice(b"\x89PNG\r\n\x1a\n");
+        let mut ihdr = Vec::with_capacity(13);
+        ihdr.extend_from_slice(&width.to_be_bytes());
+        ihdr.extend_from_slice(&height.to_be_bytes());
+        ihdr.extend_from_slice(&[8, 6, 0, 0, 0]); // 8-bit RGBA
+        push_chunk(&mut png, b"IHDR", &ihdr);
+        push_chunk(&mut png, b"IDAT", &z);
+        push_chunk(&mut png, b"IEND", &[]);
+        format!("data:image/png;base64,{}", base64_encode(&png))
+    }
+
+    /// Extracts the real 32x32 Windows executable icon as an inline PNG data URL (cached per exe path).
+    pub fn extract_exe_icon_data_url(exe_path: &str) -> Option<String> {
+        if exe_path.is_empty() {
+            return None;
+        }
+        let cache = ICON_CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+        if let Ok(guard) = cache.lock() {
+            if let Some(cached) = guard.get(exe_path) {
+                return cached.clone();
+            }
+        }
+
+        let extracted = unsafe {
+            let mut large_icon: HICON = std::ptr::null_mut();
+            let count = ExtractIconExW(
+                wide(exe_path).as_ptr(),
+                0,
+                &mut large_icon,
+                std::ptr::null_mut(),
+                1,
+            );
+            if count == 0 || large_icon.is_null() {
+                None
+            } else {
+                let mut info: ICONINFO = std::mem::zeroed();
+                let mut result = None;
+                if GetIconInfo(large_icon, &mut info) != 0 {
+                    let hdc = CreateCompatibleDC(std::ptr::null_mut());
+                    if !hdc.is_null() && !info.hbmColor.is_null() {
+                        let size: i32 = 32;
+                        let mut bmi: BITMAPINFO = std::mem::zeroed();
+                        bmi.bmiHeader.biSize = std::mem::size_of::<BITMAPINFOHEADER>() as u32;
+                        bmi.bmiHeader.biWidth = size;
+                        bmi.bmiHeader.biHeight = -size; // top-down DIB
+                        bmi.bmiHeader.biPlanes = 1;
+                        bmi.bmiHeader.biBitCount = 32;
+                        bmi.bmiHeader.biCompression = BI_RGB;
+
+                        let mut bgra = vec![0u8; (size * size * 4) as usize];
+                        let lines = GetDIBits(
+                            hdc,
+                            info.hbmColor,
+                            0,
+                            size as u32,
+                            bgra.as_mut_ptr() as *mut core::ffi::c_void,
+                            &mut bmi,
+                            DIB_RGB_COLORS,
+                        );
+                        if lines > 0 {
+                            let mut has_alpha = false;
+                            for px in bgra.chunks_exact_mut(4) {
+                                px.swap(0, 2); // BGRA -> RGBA
+                                if px[3] != 0 {
+                                    has_alpha = true;
+                                }
+                            }
+                            if !has_alpha {
+                                for px in bgra.chunks_exact_mut(4) {
+                                    px[3] = 255;
+                                }
+                            }
+                            result = Some(encode_rgba_png_data_url(size as u32, size as u32, &bgra));
+                        }
+                    }
+                    if !hdc.is_null() {
+                        DeleteDC(hdc);
+                    }
+                    if !info.hbmColor.is_null() {
+                        DeleteObject(info.hbmColor);
+                    }
+                    if !info.hbmMask.is_null() {
+                        DeleteObject(info.hbmMask);
+                    }
+                }
+                DestroyIcon(large_icon);
+                result
+            }
+        };
+
+        if let Ok(mut guard) = cache.lock() {
+            guard.insert(exe_path.to_string(), extracted.clone());
+        }
+        extracted
+    }
+
+    /// Triggers Windows 11 Task View (Mission Control equivalent) via Win+Tab.
+    pub fn trigger_mission_control() {
+        unsafe {
+            let make_key = |vk: u16, flags: u32| INPUT {
+                r#type: INPUT_KEYBOARD,
+                Anonymous: INPUT_0 {
+                    ki: KEYBDINPUT {
+                        wVk: vk,
+                        wScan: 0,
+                        dwFlags: flags,
+                        time: 0,
+                        dwExtraInfo: 0,
+                    },
+                },
+            };
+            let inputs = [
+                make_key(VK_LWIN, 0),
+                make_key(VK_TAB, 0),
+                make_key(VK_TAB, KEYEVENTF_KEYUP),
+                make_key(VK_LWIN, KEYEVENTF_KEYUP),
+            ];
+            SendInput(
+                inputs.len() as u32,
+                inputs.as_ptr(),
+                std::mem::size_of::<INPUT>() as i32,
+            );
+        }
     }
 
     pub fn set_taskbar_hidden(hidden: bool) -> bool {
@@ -237,12 +450,15 @@ mod platform {
             return 1;
         }
 
+        let icon_data_url = extract_exe_icon_data_url(&exe_path);
+
         let ctx = &mut *(lparam as *mut EnumContext);
         ctx.windows.push(RunningWindow {
             hwnd: hwnd as isize,
             title,
             process_name,
             exe_path,
+            icon_data_url,
             is_minimized: IsIconic(hwnd) != 0,
             is_focused: hwnd == ctx.foreground,
         });
@@ -389,6 +605,7 @@ mod platform {
             "lock" => unsafe {
                 LockWorkStation();
             },
+            "mission_control" => trigger_mission_control(),
             "sleep" => {
                 let _ = Command::new("rundll32.exe")
                     .args(["powrprof.dll,SetSuspendState", "0,1,0"])

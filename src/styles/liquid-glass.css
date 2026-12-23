@@ -1,36 +1,37 @@
 @import "tailwindcss";
 
 :root {
-  --glass-bg: rgba(18, 22, 32, 0.38);
-  --glass-bg-elevated: rgba(30, 34, 44, 0.62);
-  --glass-sidebar: rgba(26, 30, 40, 0.56);
-  --glass-pane: rgba(22, 24, 30, 0.84);
+  --lg-tint-rgb: 255, 255, 255;
+  --lg-tint-alpha: 0.08;
+  --lg-blur: 22px;
+
+  --glass-sidebar: rgba(var(--lg-tint-rgb), calc(var(--lg-tint-alpha) + 0.08));
+  --glass-pane: rgba(18, 22, 32, 0.56);
   --glass-tile: rgba(255, 255, 255, 0.09);
-  --glass-tile-hover: rgba(255, 255, 255, 0.15);
-  --glass-border: rgba(255, 255, 255, 0.16);
-  --glass-specular-top: rgba(255, 255, 255, 0.42);
-  --glass-specular-bottom: rgba(255, 255, 255, 0.08);
-  --glass-shadow: 0 24px 60px rgba(0, 0, 0, 0.46), 0 4px 16px rgba(0, 0, 0, 0.24);
-  --glass-text: rgba(255, 255, 255, 0.94);
-  --glass-text-muted: rgba(255, 255, 255, 0.6);
+  --glass-tile-hover: rgba(255, 255, 255, 0.17);
+  --glass-border: rgba(255, 255, 255, 0.34);
+  --glass-specular-top: rgba(255, 255, 255, 0.68);
+  --glass-specular-bottom: rgba(255, 255, 255, 0.14);
+  --glass-refract-left: rgba(165, 232, 255, 0.32);
+  --glass-refract-right: rgba(244, 194, 255, 0.24);
+  --glass-shadow: 0 22px 54px rgba(0, 0, 0, 0.42), 0 4px 14px rgba(0, 0, 0, 0.22);
+  --glass-text: rgba(255, 255, 255, 0.96);
+  --glass-text-muted: rgba(255, 255, 255, 0.66);
   --apple-blue: #0a84ff;
   --apple-green: #30d158;
-  --slider-track: rgba(0, 0, 0, 0.34);
-  --slider-fill: rgba(255, 255, 255, 0.93);
+  --slider-track: rgba(0, 0, 0, 0.28);
+  --slider-fill: rgba(255, 255, 255, 0.94);
   --slider-icon: rgba(18, 22, 30, 0.72);
 }
 
 .theme-light {
-  --glass-bg: rgba(255, 255, 255, 0.4);
-  --glass-bg-elevated: rgba(248, 249, 252, 0.74);
-  --glass-sidebar: rgba(245, 246, 250, 0.7);
-  --glass-pane: rgba(255, 255, 255, 0.92);
-  --glass-tile: rgba(255, 255, 255, 0.58);
-  --glass-tile-hover: rgba(255, 255, 255, 0.82);
-  --glass-border: rgba(15, 23, 42, 0.11);
-  --glass-specular-top: rgba(255, 255, 255, 0.95);
+  --glass-pane: rgba(255, 255, 255, 0.64);
+  --glass-tile: rgba(255, 255, 255, 0.42);
+  --glass-tile-hover: rgba(255, 255, 255, 0.68);
+  --glass-border: rgba(255, 255, 255, 0.82);
+  --glass-specular-top: rgba(255, 255, 255, 0.98);
   --glass-specular-bottom: rgba(15, 23, 42, 0.08);
-  --glass-shadow: 0 20px 50px rgba(15, 23, 42, 0.18), 0 2px 10px rgba(15, 23, 42, 0.08);
+  --glass-shadow: 0 18px 46px rgba(15, 23, 42, 0.16), 0 2px 10px rgba(15, 23, 42, 0.07);
   --glass-text: rgba(15, 23, 42, 0.92);
   --glass-text-muted: rgba(15, 23, 42, 0.58);
   --slider-track: rgba(15, 23, 42, 0.12);
@@ -52,51 +53,65 @@ body,
   -webkit-font-smoothing: antialiased;
 }
 
+/* Realistic Optical Liquid Glass — curved caustic rim, chromatic edge dispersion, crystal refraction */
 .liquid-glass {
-  background: var(--glass-bg);
-  backdrop-filter: blur(32px) saturate(185%);
-  -webkit-backdrop-filter: blur(32px) saturate(185%);
-  border: 0.5px solid var(--glass-border);
-  box-shadow: inset 0 0.5px 0 var(--glass-specular-top);
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.24) 0%, rgba(255, 255, 255, 0.04) 42%, rgba(255, 255, 255, 0.1) 100%),
+    rgba(var(--lg-tint-rgb), var(--lg-tint-alpha));
+  backdrop-filter: blur(var(--lg-blur)) saturate(235%) brightness(1.07) contrast(1.05);
+  -webkit-backdrop-filter: blur(var(--lg-blur)) saturate(235%) brightness(1.07) contrast(1.05);
+  border: 1px solid var(--glass-border);
+  box-shadow:
+    inset 0 1.2px 0.8px var(--glass-specular-top),
+    inset 1px 0 1px var(--glass-refract-left),
+    inset -1px 0 1px var(--glass-refract-right),
+    inset 0 -1px 1px var(--glass-specular-bottom);
 }
 
 .liquid-glass-elevated {
-  background: linear-gradient(
-    155deg,
-    rgba(255, 255, 255, 0.16) 0%,
-    rgba(255, 255, 255, 0.03) 52%,
-    rgba(255, 255, 255, 0.09) 100%
-  ),
-  var(--glass-bg-elevated);
-  backdrop-filter: blur(44px) saturate(210%);
-  -webkit-backdrop-filter: blur(44px) saturate(210%);
-  border: 0.5px solid var(--glass-border);
+  background:
+    radial-gradient(120% 75% at 12% 0%, rgba(255, 255, 255, 0.32) 0%, rgba(255, 255, 255, 0.04) 50%, transparent 72%),
+    linear-gradient(160deg, rgba(255, 255, 255, 0.18) 0%, rgba(255, 255, 255, 0.03) 48%, rgba(255, 255, 255, 0.12) 100%),
+    rgba(var(--lg-tint-rgb), calc(var(--lg-tint-alpha) + 0.07));
+  backdrop-filter: blur(calc(var(--lg-blur) + 6px)) saturate(245%) brightness(1.08) contrast(1.06);
+  -webkit-backdrop-filter: blur(calc(var(--lg-blur) + 6px)) saturate(245%) brightness(1.08) contrast(1.06);
+  border: 1px solid var(--glass-border);
   box-shadow:
-    inset 0 1px 0 var(--glass-specular-top),
-    inset 0 -0.5px 0 var(--glass-specular-bottom),
+    inset 0 1.5px 1.2px var(--glass-specular-top),
+    inset 1.2px 0 1.2px var(--glass-refract-left),
+    inset -1.2px 0 1.2px var(--glass-refract-right),
+    inset 0 -1.5px 2px var(--glass-specular-bottom),
     var(--glass-shadow);
 }
 
 .liquid-pill {
-  background: var(--glass-tile);
-  border: 0.5px solid var(--glass-border);
-  box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.2);
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.2) 0%, rgba(255, 255, 255, 0.04) 55%, rgba(255, 255, 255, 0.09) 100%),
+    var(--glass-tile);
+  border: 0.75px solid rgba(255, 255, 255, 0.26);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.45),
+    inset 0 -1px 1px rgba(0, 0, 0, 0.12);
 }
 
 .liquid-pill:hover {
-  background: var(--glass-tile-hover);
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.28) 0%, rgba(255, 255, 255, 0.08) 55%, rgba(255, 255, 255, 0.14) 100%),
+    var(--glass-tile-hover);
 }
 
 .mac-sidebar-surface {
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.07) 0%, transparent 100%), var(--glass-sidebar);
-  backdrop-filter: blur(44px) saturate(190%);
-  -webkit-backdrop-filter: blur(44px) saturate(190%);
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.16) 0%, rgba(255, 255, 255, 0.02) 100%),
+    var(--glass-sidebar);
+  backdrop-filter: blur(calc(var(--lg-blur) + 10px)) saturate(225%);
+  -webkit-backdrop-filter: blur(calc(var(--lg-blur) + 10px)) saturate(225%);
 }
 
 .mac-pane-surface {
   background: var(--glass-pane);
-  backdrop-filter: blur(48px) saturate(170%);
-  -webkit-backdrop-filter: blur(48px) saturate(170%);
+  backdrop-filter: blur(calc(var(--lg-blur) + 14px)) saturate(195%);
+  -webkit-backdrop-filter: blur(calc(var(--lg-blur) + 14px)) saturate(195%);
 }
 
 /* Authentic macOS Control Center pill slider with inset icon */
@@ -105,7 +120,8 @@ body,
   height: 24px;
   border-radius: 9999px;
   background: var(--slider-track);
-  border: 0.5px solid var(--glass-border);
+  border: 0.75px solid rgba(255, 255, 255, 0.24);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.22);
   overflow: hidden;
 }
 
@@ -149,6 +165,15 @@ body,
   animation: glassReveal 0.16s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
+@keyframes slideFromRight {
+  from { opacity: 0; transform: translateX(22px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+
+.animate-slide-right {
+  animation: slideFromRight 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
@@ -157,6 +182,6 @@ body,
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.2);
+  background: rgba(255, 255, 255, 0.24);
   border-radius: 9999px;
 }
