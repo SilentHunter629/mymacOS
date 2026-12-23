@@ -8,7 +8,6 @@ import { ControlCenter } from './components/ControlCenter';
 import { Spotlight } from './components/Spotlight';
 import { MessagesApp } from './components/MessagesApp';
 import { SettingsApp } from './components/SettingsApp';
-import { AppStoreApp } from './components/AppStoreApp';
 import { WidgetsBoard } from './components/WidgetsBoard';
 import { NotificationCenter } from './components/NotificationCenter';
 import { getShellConfig, isTauriRuntime } from './lib/tauriBridge';
@@ -24,7 +23,6 @@ export const App: React.FC = () => {
   const [showSpotlight, setShowSpotlight] = useState(false);
   const [showMessages, setShowMessages] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
-  const [showAppStore, setShowAppStore] = useState(false);
 
   useEffect(() => {
     const viewParam =
@@ -138,14 +136,6 @@ export const App: React.FC = () => {
     );
   }
 
-  if (windowLabel === 'app-store') {
-    return (
-      <div className={`w-full h-full ${themeClass}`}>
-        <AppStoreApp />
-      </div>
-    );
-  }
-
   if (windowLabel === 'settings') {
     return (
       <div className={`w-full h-full ${themeClass}`}>
@@ -202,7 +192,6 @@ export const App: React.FC = () => {
                   setShowNC(false);
                   if (label === 'messages') setShowMessages(true);
                   if (label === 'settings') setShowSettings(true);
-                  if (label === 'app-store') setShowAppStore(true);
                 }}
               />
             </div>
@@ -211,14 +200,6 @@ export const App: React.FC = () => {
         {showMessages && (
           <div className="w-full max-w-[920px] h-[560px]">
             <MessagesApp onClose={() => setShowMessages(false)} />
-          </div>
-        )}
-
-        {showAppStore && (
-          <div className="absolute inset-0 flex items-center justify-center p-6 bg-black/15 z-30">
-            <div className="w-full max-w-[920px] h-[580px]">
-              <AppStoreApp onClose={() => setShowAppStore(false)} />
-            </div>
           </div>
         )}
 
@@ -268,10 +249,6 @@ export const App: React.FC = () => {
                   setShowSpotlight(false);
                   setShowMessages(true);
                 }}
-                onOpenAppStore={() => {
-                  setShowSpotlight(false);
-                  setShowAppStore(true);
-                }}
               />
             </div>
           </div>
@@ -280,11 +257,10 @@ export const App: React.FC = () => {
 
       <div className="h-[92px] shrink-0">
         <Dock
-          minimized={showMessages || showSettings || showAppStore}
+          minimized={showMessages || showSettings}
           onOpenMessages={() => setShowMessages(true)}
           onOpenSpotlight={() => setShowSpotlight(true)}
           onOpenSettings={() => setShowSettings(true)}
-          onOpenAppStore={() => setShowAppStore(true)}
         />
       </div>
     </div>

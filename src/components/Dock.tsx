@@ -27,6 +27,7 @@ import {
   peekDock,
   runSystemAction,
   RunningWindow,
+  storeOpenMicrosoftPage,
   toggleShellWindow,
 } from '../lib/tauriBridge';
 
@@ -43,7 +44,6 @@ interface DockProps {
   onOpenMessages?: () => void;
   onOpenSpotlight?: () => void;
   onOpenSettings?: () => void;
-  onOpenAppStore?: () => void;
   unreadMessages?: number;
   magnification?: boolean;
   defaultBrowser?: DefaultBrowser;
@@ -61,7 +61,6 @@ export const Dock: React.FC<DockProps> = ({
   onOpenMessages,
   onOpenSpotlight,
   onOpenSettings,
-  onOpenAppStore,
   unreadMessages,
   magnification = true,
   defaultBrowser,
@@ -237,9 +236,10 @@ export const Dock: React.FC<DockProps> = ({
     },
     {
       id: 'app-store',
-      label: 'App Store (Microsoft Store & Apps)',
+      label: 'Microsoft Store',
       icon: <AppStoreIcon className="w-full h-full" />,
-      onClick: () => (onOpenAppStore ? onOpenAppStore() : toggleShellWindow('app-store')),
+      running: hasProcess('winstore'),
+      onClick: () => void storeOpenMicrosoftPage(),
     },
     {
       id: 'terminal',

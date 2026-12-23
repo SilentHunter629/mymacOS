@@ -17,6 +17,7 @@ import {
   Wifi,
 } from 'lucide-react';
 import {
+  currentWindowAction,
   DefaultBrowser,
   getShellConfig,
   getSystemTelemetry,
@@ -175,16 +176,41 @@ export const SettingsApp: React.FC<SettingsAppProps> = ({ onClose, onThemeChange
       <div className="w-full h-full rounded-[12px] liquid-glass-elevated overflow-hidden flex">
         {/* Authentic macOS System Settings Sidebar */}
         <aside className="w-[225px] mac-sidebar-surface border-r border-white/15 flex flex-col shrink-0">
-          {/* Draggable Traffic Lights */}
-          <div data-tauri-drag-region className="h-11 px-3.5 flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={() => (onClose ? onClose() : hideCurrentWindow())}
-              className="w-3 h-3 rounded-full bg-[#ff5f57] border border-black/20 hover:brightness-110 cursor-pointer"
-              title="Close System Settings"
-            />
-            <span className="w-3 h-3 rounded-full bg-[#febc2e] border border-black/20" />
-            <span className="w-3 h-3 rounded-full bg-[#28c840] border border-black/20" />
+          {/* Draggable Traffic Lights (All 3 Interactive: Close / Minimize / Maximize) */}
+          <div
+            data-tauri-drag-region
+            onMouseDown={(e) => {
+              if ((e.target as HTMLElement).closest('button')) return;
+              void currentWindowAction('drag');
+            }}
+            className="h-11 px-3.5 flex items-center shrink-0"
+          >
+            <div className="group/lights flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => (onClose ? onClose() : hideCurrentWindow())}
+                className="w-3 h-3 rounded-full bg-[#ff5f57] border border-black/20 hover:brightness-110 flex items-center justify-center text-[8px] font-bold text-black/70 leading-none cursor-pointer"
+                title="Close System Settings"
+              >
+                <span className="opacity-0 group-hover/lights:opacity-100">×</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => void currentWindowAction('minimize')}
+                className="w-3 h-3 rounded-full bg-[#febc2e] border border-black/20 hover:brightness-110 flex items-center justify-center text-[8px] font-bold text-black/70 leading-none cursor-pointer"
+                title="Minimize System Settings"
+              >
+                <span className="opacity-0 group-hover/lights:opacity-100">−</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => void currentWindowAction('maximize')}
+                className="w-3 h-3 rounded-full bg-[#28c840] border border-black/20 hover:brightness-110 flex items-center justify-center text-[8px] font-bold text-black/70 leading-none cursor-pointer"
+                title="Maximize / Restore System Settings"
+              >
+                <span className="opacity-0 group-hover/lights:opacity-100">+</span>
+              </button>
+            </div>
           </div>
 
           {/* Search Box */}

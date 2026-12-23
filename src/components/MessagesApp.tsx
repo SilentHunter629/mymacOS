@@ -187,20 +187,32 @@ export const MessagesApp: React.FC<MessagesAppProps> = ({ mode = 'full', onClose
         className="w-full h-full px-3 mac-sidebar-surface border-b border-white/15 flex items-center justify-between gap-2 select-none cursor-grab active:cursor-grabbing"
         title="Drag anywhere to move floating Messages widget"
       >
-        {/* Left: Traffic Lights (Close to background / Expand back to Full Messages) */}
-        <div className="flex items-center gap-1.5 shrink-0">
+        {/* Left: All 3 Interactive Traffic Lights (Close / Minimize / Expand) */}
+        <div className="group/lights flex items-center gap-1.5 shrink-0">
           <button
             type="button"
             onClick={handleClose}
-            className="w-3 h-3 rounded-full bg-[#ff5f57] border border-black/20 hover:brightness-110 cursor-pointer"
-            title="Hide to Background (Keeps Live Sync Active)"
-          />
+            className="w-3 h-3 rounded-full bg-[#ff5f57] border border-black/20 hover:brightness-110 flex items-center justify-center text-[8px] font-bold text-black/70 leading-none cursor-pointer"
+            title="Close (Hide to Background Sync)"
+          >
+            <span className="opacity-0 group-hover/lights:opacity-100">×</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => void messagesWindowAction('minimize_taskbar')}
+            className="w-3 h-3 rounded-full bg-[#febc2e] border border-black/20 hover:brightness-110 flex items-center justify-center text-[8px] font-bold text-black/70 leading-none cursor-pointer"
+            title="Minimize Floating Widget"
+          >
+            <span className="opacity-0 group-hover/lights:opacity-100">−</span>
+          </button>
           <button
             type="button"
             onClick={() => void messagesWindowAction('expand')}
-            className="w-3 h-3 rounded-full bg-[#28c840] border border-black/20 hover:brightness-110 cursor-pointer"
+            className="w-3 h-3 rounded-full bg-[#28c840] border border-black/20 hover:brightness-110 flex items-center justify-center text-[8px] font-bold text-black/70 leading-none cursor-pointer"
             title="Expand to Full Messages"
-          />
+          >
+            <span className="opacity-0 group-hover/lights:opacity-100">+</span>
+          </button>
         </div>
 
         {/* Center: Quick-Switch Channel Pills (RCS / WA / DC / iMsg) */}
@@ -269,25 +281,31 @@ export const MessagesApp: React.FC<MessagesAppProps> = ({ mode = 'full', onClose
         }}
         className="h-11 px-3.5 flex items-center justify-between shrink-0 cursor-default"
       >
-        <div className="flex items-center gap-2">
+        <div className="group/lights flex items-center gap-2">
           <button
             type="button"
             onClick={handleClose}
-            className="w-3 h-3 rounded-full bg-[#ff5f57] border border-black/20 hover:brightness-110 cursor-pointer"
-            title="Hide to Background (Keeps Live Sync Active)"
-          />
+            className="w-3 h-3 rounded-full bg-[#ff5f57] border border-black/20 hover:brightness-110 flex items-center justify-center text-[8px] font-bold text-black/70 leading-none cursor-pointer"
+            title="Close (Hide to Background Sync)"
+          >
+            <span className="opacity-0 group-hover/lights:opacity-100">×</span>
+          </button>
           <button
             type="button"
             onClick={() => void messagesWindowAction('minimize')}
-            className="w-3 h-3 rounded-full bg-[#febc2e] border border-black/20 hover:brightness-110 cursor-pointer"
+            className="w-3 h-3 rounded-full bg-[#febc2e] border border-black/20 hover:brightness-110 flex items-center justify-center text-[8px] font-bold text-black/70 leading-none cursor-pointer"
             title="Minimize to Floating Mini Widget"
-          />
+          >
+            <span className="opacity-0 group-hover/lights:opacity-100">−</span>
+          </button>
           <button
             type="button"
             onClick={() => void messagesWindowAction('maximize')}
-            className="w-3 h-3 rounded-full bg-[#28c840] border border-black/20 hover:brightness-110 cursor-pointer"
-            title="Expand / Restore"
-          />
+            className="w-3 h-3 rounded-full bg-[#28c840] border border-black/20 hover:brightness-110 flex items-center justify-center text-[8px] font-bold text-black/70 leading-none cursor-pointer"
+            title="Maximize / Restore"
+          >
+            <span className="opacity-0 group-hover/lights:opacity-100">+</span>
+          </button>
         </div>
         <button
           type="button"

@@ -15,6 +15,7 @@ import {
   listInstalledApps,
   openMessageChannel,
   runSystemAction,
+  storeOpenMicrosoftPage,
   toggleShellWindow,
 } from '../lib/tauriBridge';
 
@@ -46,13 +47,11 @@ function tryEvaluateMath(expr: string): string | null {
 interface SpotlightProps {
   onClose?: () => void;
   onOpenMessages?: () => void;
-  onOpenAppStore?: () => void;
 }
 
 export const Spotlight: React.FC<SpotlightProps> = ({
   onClose,
   onOpenMessages,
-  onOpenAppStore,
 }) => {
   const [query, setQuery] = useState('');
   const [apps, setApps] = useState<InstalledApp[]>([]);
@@ -74,12 +73,12 @@ export const Spotlight: React.FC<SpotlightProps> = ({
     () => [
       {
         id: 'cmd-appstore',
-        title: 'App Store — Microsoft Store & Windows Apps',
-        subtitle: 'Search, download & update apps via Microsoft Store / winget',
+        title: 'Microsoft Store',
+        subtitle: 'Open native Windows 11 Microsoft Store',
         kind: 'app',
         run: () => {
           dismiss();
-          onOpenAppStore ? onOpenAppStore() : toggleShellWindow('app-store');
+          void storeOpenMicrosoftPage();
         },
       },
       {

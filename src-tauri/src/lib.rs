@@ -777,7 +777,7 @@ fn apply_glass_backdrops(app: &AppHandle, dark: bool) {
                 win_shell::apply_windows_glass_backdrop(hwnd.0 as isize, dark, false);
             }
         }
-        for label in ["settings", "app-store"] {
+        for label in ["settings"] {
             if let Some(win) = app.get_webview_window(label) {
                 if let Ok(hwnd) = win.hwnd() {
                     win_shell::apply_windows_glass_backdrop(hwnd.0 as isize, dark, true);
@@ -1227,6 +1227,29 @@ fn hide_current_window(window: tauri::WebviewWindow) {
 }
 
 #[tauri::command]
+fn current_window_action(window: tauri::WebviewWindow, action: String) {
+    match action.as_str() {
+        "close" => {
+            let _ = window.hide();
+        }
+        "minimize" => {
+            let _ = window.minimize();
+        }
+        "maximize" => {
+            if window.is_maximized().unwrap_or(false) {
+                let _ = window.unmaximize();
+            } else {
+                let _ = window.maximize();
+            }
+        }
+        "drag" => {
+            let _ = window.start_dragging();
+        }
+        _ => {}
+    }
+}
+
+#[tauri::command]
 async fn messages_navigate(
     app: AppHandle,
     state: tauri::State<'_, AppState>,
@@ -1288,6 +1311,9 @@ fn messages_window_action(
         "minimize" => {
             // Minimizing Messages turns it into a compact, movable always-on-top floating widget
             set_messages_mini_mode(&app, &state, true);
+        }
+        "minimize_taskbar" => {
+            let _ = win.minimize();
         }
         "expand" => {
             set_messages_mini_mode(&app, &state, false);
@@ -1743,6 +1769,7 @@ pub fn run() {
             peek_dock,
             toggle_shell_window,
             hide_current_window,
+            current_window_action,
             messages_navigate,
             messages_reload,
             messages_go_back,

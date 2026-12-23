@@ -12,6 +12,7 @@ import {
   getSystemTelemetry,
   listWindowsNotifications,
   runSystemAction,
+  storeOpenMicrosoftPage,
   SystemTelemetry,
   toggleShellWindow,
   WindowsNotification,
@@ -143,7 +144,9 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({ onOpenWi
 
   const handleOpenNotification = (n: WindowsNotification) => {
     const win = targetWindowForNotification(n.app);
-    if (win) {
+    if (win === 'app-store') {
+      void storeOpenMicrosoftPage();
+    } else if (win) {
       if (onOpenWindow) {
         onOpenWindow(win);
       } else {

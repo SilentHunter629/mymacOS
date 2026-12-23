@@ -221,6 +221,13 @@ export async function hideCurrentWindow(): Promise<void> {
   return invoke('hide_current_window');
 }
 
+export async function currentWindowAction(
+  action: 'close' | 'minimize' | 'maximize' | 'drag'
+): Promise<void> {
+  if (!isTauriRuntime()) return;
+  return invoke('current_window_action', { action });
+}
+
 export async function openMessageChannel(
   channelId: string,
   url: string,
@@ -249,7 +256,7 @@ export async function messagesGoBack(): Promise<void> {
 }
 
 export async function messagesWindowAction(
-  action: 'close' | 'minimize' | 'maximize' | 'expand' | 'toggle_mini' | 'drag'
+  action: 'close' | 'minimize' | 'minimize_taskbar' | 'maximize' | 'expand' | 'toggle_mini' | 'drag'
 ): Promise<void> {
   if (!isTauriRuntime()) return;
   return invoke('messages_window_action', { action });
@@ -269,55 +276,6 @@ export async function openBrowser(
     return;
   }
   return invoke('open_browser', { browser: browser ?? null, url: url ?? null });
-}
-
-export interface StoreApp {
-  id: string;
-  name: string;
-  version: string;
-  source: string;
-}
-
-export interface StoreActionResult {
-  ok: boolean;
-  message: string;
-}
-
-export async function storeSearchApps(query: string): Promise<StoreApp[]> {
-  if (!isTauriRuntime()) return [];
-  return invoke<StoreApp[]>('store_search_apps', { query });
-}
-
-export async function storeListInstalled(): Promise<StoreApp[]> {
-  if (!isTauriRuntime()) return [];
-  return invoke<StoreApp[]>('store_list_installed');
-}
-
-export async function storeInstallApp(
-  id: string,
-  source?: string
-): Promise<StoreActionResult> {
-  if (!isTauriRuntime()) {
-    return { ok: true, message: `Installed ${id} (preview).` };
-  }
-  return invoke<StoreActionResult>('store_install_app', {
-    id,
-    source: source ?? null,
-  });
-}
-
-export async function storeUninstallApp(id: string): Promise<StoreActionResult> {
-  if (!isTauriRuntime()) {
-    return { ok: true, message: `Uninstalled ${id} (preview).` };
-  }
-  return invoke<StoreActionResult>('store_uninstall_app', { id });
-}
-
-export async function storeUpgradeAll(): Promise<StoreActionResult> {
-  if (!isTauriRuntime()) {
-    return { ok: true, message: 'All installed apps are up to date.' };
-  }
-  return invoke<StoreActionResult>('store_upgrade_all');
 }
 
 export async function storeOpenMicrosoftPage(productId?: string): Promise<void> {
