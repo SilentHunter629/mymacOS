@@ -179,7 +179,14 @@ fn resolve_system_name() -> String {
             return trimmed.to_string();
         }
     }
-    "Windows PC".into()
+    #[cfg(target_os = "windows")]
+    {
+        "Windows PC".into()
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        "Chromebook".into()
+    }
 }
 
 const DESKTOP_USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
@@ -3091,6 +3098,62 @@ pub fn run() {
                 (cfg.taskbar_hidden, cfg.glass_theme != "light")
             };
 
+            #[cfg(not(target_os = "windows"))]
+            {
+                let _ = (hide_tb, is_dark);
+                // ChromeOS (Crostini / Wayland / Sommelier) & Linux optimal mode:
+                // Hide Windows-only split overlay windows and present one unified, GPU-accelerated
+                // Liquid Glass workspace window tailored for 15-inch Chromebook / ChromeOS displays.
+                app_state.splash_active.store(false, Ordering::SeqCst);
+                for lbl in [
+                    "menubar",
+                    "dock",
+                    "dock-pill",
+                    "message-banner",
+                    "shell-menu",
+                    "app-menu",
+                    "menubar-dropdown",
+                    "wifi-menu",
+                    "app-fan",
+                    "control-center",
+                    "notification-center",
+                    "spotlight",
+                    "genie-fx",
+                    "widgets",
+                    "splash",
+                ] {
+                    if let Some(w) = handle.get_webview_window(lbl) {
+                        let _ = w.hide();
+                    }
+                }
+
+                let workspace_win = WebviewWindowBuilder::new(
+                    app,
+                    "chromeos-workspace",
+                    WebviewUrl::App("index.html?view=workspace".into()),
+                )
+                .title("mymacOS — Liquid Glass Desktop")
+                .inner_size(1440.0, 900.0)
+                .min_inner_size(960.0, 600.0)
+                .decorations(true)
+                .resizable(true)
+                .maximized(true)
+                .visible(true)
+                .build();
+
+                if let Ok(win) = workspace_win {
+                    let close_handle = handle.clone();
+                    win.on_window_event(move |event| {
+                        if let WindowEvent::CloseRequested { .. } = event {
+                            close_handle.exit(0);
+                        }
+                    });
+                    let _ = win.set_focus();
+                }
+            }
+
+            #[cfg(target_os = "windows")]
+            {
             // Hide Windows taskbar FIRST so a top-docked taskbar never pushes the Menu Bar down
             if hide_tb {
                 win_shell::set_taskbar_hidden(true);
@@ -3142,14 +3205,15 @@ pub fn run() {
                     });
                 }
             });
+            }
 
-            // Detect real host hardware (manufacturer, Surface/Lenovo/OEM model, CPU, primary GPU, OS) on startup
+            // Detect real host hardware (manufacturer, Chromebook/Google Book/Surface/OEM model, CPU, primary GPU, OS) on startup
             let hw_handle = handle.clone();
             let (hw_fallback_cpu, hw_fallback_os) = app_state
                 .hardware
                 .lock()
                 .map(|h| (h.cpu_brand.clone(), h.os_version.clone()))
-                .unwrap_or_else(|_| (String::new(), "Windows".into()));
+                .unwrap_or_else(|_| (String::new(), "Linux".into()));
             std::thread::spawn(move || {
                 let detected =
                     win_shell::detect_hardware_profile(&hw_fallback_cpu, &hw_fallback_os);
@@ -3159,11 +3223,13 @@ pub fn run() {
                 };
             });
 
-            // Pre-warm installed desktop + Microsoft Store apps cache so Application Search & App Fan open instantaneously
+            // Pre-warm installed desktop + Store apps cache so Application Search & App Fan open instantaneously
             std::thread::spawn(|| {
                 let _ = win_shell::scan_start_menu_apps();
             });
 
+            #[cfg(target_os = "windows")]
+            {
             // Background shell watcher:
             // 1. Detects Windows User Account Control (UAC) prompts (e.g., installer downloads) and
             //    immediately restores the native Windows taskbar + yields all topmost overlays.
@@ -3592,6 +3658,7 @@ pub fn run() {
                     show_incoming_message_banner(&msg_watch_handle, &st, payload);
                 }
             });
+            }
 
             // Auto-hide Shell Menu, Active App Menu, Menu Bar Dropdown, Wi-Fi Menu, Applications Fan, Control Center, Notification Center & Spotlight when they lose focus
             for label in [

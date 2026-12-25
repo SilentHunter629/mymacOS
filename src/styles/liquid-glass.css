@@ -142,10 +142,16 @@ body,
   margin: 0;
   padding: 0;
   background: transparent;
+  overscroll-behavior: none;
   font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Segoe UI Variable", system-ui, sans-serif;
   letter-spacing: -0.012em;
   color: var(--glass-text);
   -webkit-font-smoothing: antialiased;
+}
+
+button,
+input[type="range"] {
+  touch-action: manipulation;
 }
 
 /* Authentic refined Apple Liquid Glass — razor-thin 0.5px specular edge, sleek smoked/frosted depth */

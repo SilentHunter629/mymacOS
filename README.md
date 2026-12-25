@@ -125,9 +125,22 @@ Most Windows-to-macOS tools (like MyDockFinder, Seelen UI, Nexus Dock, or Rainme
 
 ---
 
-## Download & Build for Windows 11
+## Download & Build for Windows 11 & ChromeOS
 
-### Option 1: Download Pre-Built Installer from GitHub Actions
+### ChromeOS / Chromebook (Google Book 15 & All Chromebooks)
+**mymacOS** runs optimally on ChromeOS in two ways:
+
+1. **Instant Installable ChromeOS App (PWA — Zero Setup, Works on Intel, AMD & ARM Chromebooks):**
+   - Open **https://silenthunter629.github.io/mymacOS/** in Chrome on your Chromebook.
+   - Click the **Install** icon in the address bar to pin **mymacOS** directly to your ChromeOS Shelf & Launcher as a standalone fullscreen Liquid Glass workspace.
+   - Automatically detects ChromeOS live battery status, GPU, cores, network state, touch & trackpad gestures (`Alt + F` toggles fullscreen, `Alt + Space` opens Application Search, `Alt + M` opens Messages).
+
+2. **Native ChromeOS Linux (Crostini) `.deb` Package:**
+   - Enable **Linux development environment** in ChromeOS Settings → Developers.
+   - Clone this repository inside the ChromeOS Linux terminal and run `./scripts/build-chromeos-linux.sh` (or enable the CI workflow template in `docs/ci-templates/build-chromeos-linux.yml` to build `.deb` / `.AppImage` artifacts automatically in GitHub Actions).
+   - Double-click the generated `.deb` package in the ChromeOS Files app to install natively with real Linux `.desktop` app scanning, PipeWire/PulseAudio volume control, MPRIS media integration, and unified 15-inch maximized workspace mode.
+
+### Windows 11 — Option 1: Download Pre-Built Installer from GitHub Actions
 1. Open the [**Actions**](https://github.com/SilentHunter629/mymacOS/actions) tab on GitHub and select the latest green **Build mymacOS Windows Installer** run.
 2. Download the **`mymacOS-Windows-11-Installer`** artifact containing both the `.exe` (NSIS) and `.msi` installers.
 3. Run the installer on your Windows 11 PC.

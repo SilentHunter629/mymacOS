@@ -224,13 +224,162 @@ let MOCK_MEDIA_STATE: NowPlayingMedia = {
   thumbnail_data_url: DEMO_ALBUM_ART_DATA_URL,
 };
 
+const WEB_SHELL_CONFIG_KEY = 'mymacos.web.shell.config.v1';
+
+interface WebHardwareSnapshot {
+  isChromeOS: boolean;
+  osVersion: string;
+  deviceName: string;
+  deviceShortName: string;
+  systemName: string;
+  cpuBrand: string;
+  cpuShort: string;
+  gpuName: string;
+  gpuShort: string;
+  ramTotalGb: number;
+}
+
+let cachedWebHardware: WebHardwareSnapshot | null = null;
+let liveWebBattery: { level: number; charging: boolean } | null = null;
+let batteryInitStarted = false;
+
+function initWebBatteryMonitor(): void {
+  if (batteryInitStarted || typeof navigator === 'undefined') return;
+  batteryInitStarted = true;
+  const nav = navigator as Navigator & {
+    getBattery?: () => Promise<{
+      level: number;
+      charging: boolean;
+      addEventListener: (ev: string, fn: () => void) => void;
+    }>;
+  };
+  if (typeof nav.getBattery === 'function') {
+    nav
+      .getBattery()
+      .then((bat) => {
+        const update = () => {
+          liveWebBattery = {
+            level: Math.round(Math.max(0, Math.min(1, bat.level)) * 100),
+            charging: Boolean(bat.charging),
+          };
+        };
+        update();
+        bat.addEventListener('levelchange', update);
+        bat.addEventListener('chargingchange', update);
+      })
+      .catch(() => {});
+  }
+}
+
+function detectWebHardware(): WebHardwareSnapshot {
+  if (cachedWebHardware) return cachedWebHardware;
+  const ua = typeof navigator !== 'undefined' ? navigator.userAgent : '';
+  const isChromeOS = /\bCrOS\b/i.test(ua);
+  const cores =
+    typeof navigator !== 'undefined' && navigator.hardwareConcurrency
+      ? navigator.hardwareConcurrency
+      : 8;
+  const navMem =
+    typeof navigator !== 'undefined'
+      ? (navigator as Navigator & { deviceMemory?: number }).deviceMemory
+      : undefined;
+  const ramTotalGb = navMem && navMem > 0 ? navMem : isChromeOS ? 16 : 32;
+
+  let gpuName = isChromeOS ? 'ChromeOS Accelerated GPU' : MOCK_TELEMETRY.gpu_name;
+  let gpuShort = isChromeOS ? 'ChromeOS GPU' : MOCK_TELEMETRY.gpu_short || 'GPU';
+  try {
+    const canvas = document.createElement('canvas');
+    const gl =
+      (canvas.getContext('webgl2') ||
+        canvas.getContext('webgl')) as WebGLRenderingContext | null;
+    if (gl) {
+      const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+      if (dbg) {
+        const raw = String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || '').trim();
+        if (raw) {
+          const cleaned = raw
+            .replace(/^ANGLE\s*\(([^,]+,\s*)?/i, '')
+            .replace(/\s*Direct3D.*|\s*OpenGL.*|\s*Vulkan.*|\)\s*$/gi, '')
+            .trim();
+          if (cleaned) {
+            gpuName = cleaned;
+            gpuShort = cleaned.length > 22 ? cleaned.slice(0, 22).trim() : cleaned;
+          }
+        }
+      }
+    }
+  } catch {
+    // WebGL unavailable
+  }
+
+  cachedWebHardware = isChromeOS
+    ? {
+        isChromeOS: true,
+        osVersion: 'ChromeOS',
+        deviceName: 'Google Chromebook (ChromeOS)',
+        deviceShortName: 'Chromebook',
+        systemName: 'ChromeOS',
+        cpuBrand: `${cores}-Core ChromeOS Processor`,
+        cpuShort: `${cores}-Core CPU`,
+        gpuName,
+        gpuShort,
+        ramTotalGb,
+      }
+    : {
+        isChromeOS: false,
+        osVersion: MOCK_TELEMETRY.os_version,
+        deviceName: MOCK_TELEMETRY.device_name || 'Windows 11 Workstation Pro',
+        deviceShortName: MOCK_TELEMETRY.device_short_name || 'Workstation Pro',
+        systemName: MOCK_TELEMETRY.system_name || 'Workstation-Pro',
+        cpuBrand: MOCK_TELEMETRY.cpu_brand,
+        cpuShort: MOCK_TELEMETRY.cpu_short || 'Intel Core Ultra 9',
+        gpuName: MOCK_TELEMETRY.gpu_name,
+        gpuShort: MOCK_TELEMETRY.gpu_short || 'RTX 5070',
+        ramTotalGb: MOCK_TELEMETRY.ram_total_gb,
+      };
+  return cachedWebHardware;
+}
+
+function isStaticDemoCapture(): boolean {
+  return (
+    typeof window !== 'undefined' &&
+    new URLSearchParams(window.location.search).has('demo')
+  );
+}
+
 export async function getSystemTelemetry(): Promise<SystemTelemetry> {
-  if (!isTauriRuntime()) return MOCK_TELEMETRY;
+  if (!isTauriRuntime()) {
+    if (isStaticDemoCapture()) return MOCK_TELEMETRY;
+    initWebBatteryMonitor();
+    const hw = detectWebHardware();
+    const online = typeof navigator !== 'undefined' ? navigator.onLine : true;
+    return {
+      ...MOCK_TELEMETRY,
+      cpu_brand: hw.cpuBrand,
+      cpu_short: hw.cpuShort,
+      gpu_name: hw.gpuName,
+      gpu_short: hw.gpuShort,
+      gpu_temp_c: hw.isChromeOS ? 0 : MOCK_TELEMETRY.gpu_temp_c,
+      ram_total_gb: hw.ramTotalGb,
+      ram_used_gb: Number((hw.ramTotalGb * 0.36).toFixed(1)),
+      os_version: hw.osVersion,
+      device_name: hw.deviceName,
+      device_short_name: hw.deviceShortName,
+      system_name: hw.systemName,
+      battery_percent: liveWebBattery ? liveWebBattery.level : MOCK_TELEMETRY.battery_percent,
+      is_charging: liveWebBattery ? liveWebBattery.charging : MOCK_TELEMETRY.is_charging,
+      wifi_connected: online,
+      wifi_name: online ? (hw.isChromeOS ? 'ChromeOS Wi-Fi' : 'Home-WiFi-6E') : 'Offline',
+    };
+  }
   return invoke<SystemTelemetry>('get_system_telemetry');
 }
 
 export async function getSystemName(): Promise<string> {
-  if (!isTauriRuntime()) return MOCK_TELEMETRY.system_name || 'Windows PC';
+  if (!isTauriRuntime()) {
+    if (isStaticDemoCapture()) return MOCK_TELEMETRY.system_name || 'Workstation-Pro';
+    return detectWebHardware().systemName;
+  }
   return invoke<string>('get_system_name');
 }
 
@@ -590,19 +739,31 @@ export async function getShellConfig(): Promise<ShellConfig> {
       typeof window !== 'undefined'
         ? new URLSearchParams(window.location.search).get('theme')
         : null;
-    return {
+    const defaults: ShellConfig = {
       taskbar_hidden: false,
       appbar_reserved: true,
       glass_theme: themeParam === 'light' ? 'light' : 'dark',
       dock_magnification: true,
       show_hw_telemetry: true,
       default_message_channel: 'google-messages',
-      default_browser: 'edge',
+      default_browser: 'chrome',
       glass_tint: 'clear',
       glass_clarity: 78,
       dock_auto_hide: true,
       low_battery_mode: false,
     };
+    if (themeParam || isStaticDemoCapture()) {
+      return defaults;
+    }
+    try {
+      const raw = localStorage.getItem(WEB_SHELL_CONFIG_KEY);
+      if (raw) {
+        return { ...defaults, ...(JSON.parse(raw) as Partial<ShellConfig>) };
+      }
+    } catch {
+      // Ignore storage errors
+    }
+    return defaults;
   }
   return invoke<ShellConfig>('get_shell_config');
 }
@@ -623,7 +784,14 @@ export async function peekDock(open: boolean): Promise<void> {
 }
 
 export async function updateShellConfig(config: ShellConfig): Promise<void> {
-  if (!isTauriRuntime()) return;
+  if (!isTauriRuntime()) {
+    try {
+      localStorage.setItem(WEB_SHELL_CONFIG_KEY, JSON.stringify(config));
+    } catch {
+      // Ignore storage errors
+    }
+    return;
+  }
   return invoke('update_shell_config', { config });
 }
 

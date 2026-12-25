@@ -20,7 +20,8 @@
     "widgets",
     "notification-center",
     "genie-fx",
-    "splash"
+    "splash",
+    "chromeos-workspace"
   ],
   "permissions": [
     "core:default",

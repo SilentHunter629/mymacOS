@@ -5042,11 +5042,99 @@ $fam = if ($cs -and $cs.SystemFamily) { $cs.SystemFamily } elseif ($bios) { $bio
 #[cfg(not(target_os = "windows"))]
 mod platform {
     use super::{
-        seed_hardware_profile, ActiveAppTarget, ForegroundSurface, GpuTelemetry, HardwareProfile,
-        InstalledApp, NowPlayingMedia, RunningWindow, StoreActionResult, StoreApp,
-        UpdateCheckResult, WifiActionResult, WifiNetwork, WifiStatus, WindowTrackSnapshot,
-        WindowsNotification,
+        build_device_names, clean_cpu_names, pick_primary_gpu, seed_hardware_profile,
+        ActiveAppTarget, ForegroundSurface, GpuTelemetry, HardwareProfile, InstalledApp,
+        NowPlayingMedia, RunningWindow, StoreActionResult, StoreApp, UpdateCheckResult,
+        WifiActionResult, WifiNetwork, WifiStatus, WindowTrackSnapshot, WindowsNotification,
     };
+    use std::collections::HashSet;
+    use std::path::Path;
+    use std::process::Command;
+
+    fn is_chromeos_env() -> bool {
+        Path::new("/dev/.cros_milestone").exists()
+            || std::env::var_os("SOMMELIER_VERSION").is_some()
+            || std::env::var("XDG_CURRENT_DESKTOP")
+                .map(|v| v.to_lowercase().contains("cros"))
+                .unwrap_or(false)
+    }
+
+    fn read_trimmed(path: &str) -> String {
+        std::fs::read_to_string(path)
+            .map(|s| s.trim().to_string())
+            .unwrap_or_default()
+    }
+
+    fn open_url_linux_or_chromeos(url: &str) -> bool {
+        // On ChromeOS Crostini, garcon-url-handler hands URLs natively to the ChromeOS Chrome browser
+        if is_chromeos_env() {
+            if Command::new("garcon-url-handler").arg(url).spawn().is_ok() {
+                return true;
+            }
+        }
+        Command::new("xdg-open").arg(url).spawn().is_ok()
+    }
+
+    fn classify_linux_category(name: &str, categories: &str) -> String {
+        let combined = format!("{} {}", name.to_lowercase(), categories.to_lowercase());
+        if combined.contains("webbrowser")
+            || combined.contains("chrome")
+            || combined.contains("firefox")
+            || combined.contains("edge")
+            || combined.contains("brave")
+            || combined.contains("browser")
+        {
+            return "Browsers".into();
+        }
+        if combined.contains("instantmessaging")
+            || combined.contains("chat")
+            || combined.contains("discord")
+            || combined.contains("slack")
+            || combined.contains("telegram")
+            || combined.contains("messages")
+            || combined.contains("whatsapp")
+        {
+            return "Communication".into();
+        }
+        if combined.contains("development")
+            || combined.contains("ide")
+            || combined.contains("terminal")
+            || combined.contains("code")
+            || combined.contains("git")
+        {
+            return "Developer".into();
+        }
+        if combined.contains("game") || combined.contains("steam") {
+            return "Games".into();
+        }
+        if combined.contains("audiovideo")
+            || combined.contains("music")
+            || combined.contains("spotify")
+            || combined.contains("vlc")
+            || combined.contains("player")
+        {
+            return "Media".into();
+        }
+        if combined.contains("graphics")
+            || combined.contains("gimp")
+            || combined.contains("blender")
+            || combined.contains("inkscape")
+        {
+            return "Creative".into();
+        }
+        if combined.contains("office")
+            || combined.contains("calendar")
+            || combined.contains("calculator")
+            || combined.contains("editor")
+        {
+            return "Productivity".into();
+        }
+        if combined.contains("system") || combined.contains("settings") || combined.contains("files")
+        {
+            return "System".into();
+        }
+        "Utilities".into()
+    }
 
     pub fn set_taskbar_hidden(hidden: bool) -> bool {
         hidden
@@ -5106,7 +5194,11 @@ mod platform {
     }
     pub fn unregister_top_appbar(_hwnd_val: isize) {}
     pub fn get_active_window_info() -> (String, String) {
-        ("Files".into(), "mymacOS Desktop".into())
+        if is_chromeos_env() {
+            ("mymacOS".into(), "ChromeOS Workspace".into())
+        } else {
+            ("Files".into(), "mymacOS Desktop".into())
+        }
     }
     pub fn get_foreground_app_target() -> Option<ActiveAppTarget> {
         None
@@ -5138,52 +5230,383 @@ mod platform {
     pub fn snapshot_trackable_windows() -> Vec<WindowTrackSnapshot> {
         Vec::new()
     }
+
     pub fn get_battery_info() -> (u8, bool) {
-        (92, true)
+        if let Ok(entries) = std::fs::read_dir("/sys/class/power_supply") {
+            for entry in entries.flatten() {
+                let p = entry.path();
+                let kind = std::fs::read_to_string(p.join("type"))
+                    .unwrap_or_default()
+                    .trim()
+                    .to_lowercase();
+                if kind == "battery" {
+                    let cap = std::fs::read_to_string(p.join("capacity"))
+                        .ok()
+                        .and_then(|s| s.trim().parse::<u8>().ok())
+                        .unwrap_or(100)
+                        .min(100);
+                    let status = std::fs::read_to_string(p.join("status"))
+                        .unwrap_or_default()
+                        .trim()
+                        .to_lowercase();
+                    let charging = status == "charging" || status == "full";
+                    return (cap, charging);
+                }
+            }
+        }
+        (100, true)
     }
+
     pub fn get_nvidia_gpu_stats() -> Option<GpuTelemetry> {
         None
     }
+
     pub fn set_low_battery_mode_windows(_enabled: bool) {}
-    pub fn launch_target(_target: &str) {}
-    pub fn launch_external_browser_if_installed(_browser: &str, _url: Option<&str>) -> bool {
-        false
+
+    pub fn launch_target(target: &str) {
+        let trimmed = target.trim();
+        if trimmed.is_empty() {
+            return;
+        }
+        let lower = trimmed.to_lowercase();
+        if lower.starts_with("http://")
+            || lower.starts_with("https://")
+            || lower.starts_with("chrome://")
+        {
+            let _ = open_url_linux_or_chromeos(trimmed);
+            return;
+        }
+        if let Some(desktop_id) = trimmed.strip_prefix("desktop:") {
+            let _ = Command::new("gtk-launch").arg(desktop_id.trim()).spawn();
+            return;
+        }
+        match lower.as_str() {
+            "explorer.exe" => {
+                let home = std::env::var("HOME").unwrap_or_else(|_| "/".into());
+                let _ = Command::new("xdg-open").arg(home).spawn();
+            }
+            "wt.exe" => {
+                for term in ["x-terminal-emulator", "gnome-terminal", "konsole", "xterm"] {
+                    if Command::new(term).spawn().is_ok() {
+                        return;
+                    }
+                }
+            }
+            "ms-settings:" | "ms-settings:network-wifi" => {
+                let _ = open_url_linux_or_chromeos("chrome://os-settings");
+            }
+            "ms-phone:" => {
+                let _ = open_url_linux_or_chromeos("https://messages.google.com/web");
+            }
+            "ms-windows-store:" => {
+                let _ = open_url_linux_or_chromeos("https://play.google.com/store");
+            }
+            "taskmgr.exe" => {
+                for monitor in ["gnome-system-monitor", "htop", "top"] {
+                    if Command::new(monitor).spawn().is_ok() {
+                        return;
+                    }
+                }
+            }
+            _ => {
+                let _ = Command::new("sh")
+                    .args(["-c", &format!("{trimmed} >/dev/null 2>&1 &")])
+                    .spawn();
+            }
+        }
     }
+
+    pub fn launch_external_browser_if_installed(browser: &str, url: Option<&str>) -> bool {
+        let target_url = url.unwrap_or("https://www.google.com");
+        if is_chromeos_env() && open_url_linux_or_chromeos(target_url) {
+            return true;
+        }
+        let candidates: Vec<&str> = match browser {
+            "firefox" => vec!["firefox", "firefox-esr"],
+            "edge" => vec!["microsoft-edge", "microsoft-edge-stable", "google-chrome"],
+            _ => vec!["google-chrome", "google-chrome-stable", "chromium", "chromium-browser"],
+        };
+        for bin in candidates {
+            if Command::new(bin).arg(target_url).spawn().is_ok() {
+                return true;
+            }
+        }
+        open_url_linux_or_chromeos(target_url)
+    }
+
     pub fn get_master_volume_native() -> Option<u8> {
+        if let Ok(out) = Command::new("wpctl")
+            .args(["get-volume", "@DEFAULT_AUDIO_SINK@"])
+            .output()
+        {
+            if out.status.success() {
+                let s = String::from_utf8_lossy(&out.stdout);
+                for tok in s.split_whitespace() {
+                    if let Ok(f) = tok.parse::<f32>() {
+                        return Some((f * 100.0).round().clamp(0.0, 100.0) as u8);
+                    }
+                }
+            }
+        }
+        if let Ok(out) = Command::new("pactl")
+            .args(["get-sink-volume", "@DEFAULT_SINK@"])
+            .output()
+        {
+            if out.status.success() {
+                let s = String::from_utf8_lossy(&out.stdout);
+                for tok in s.split_whitespace() {
+                    if let Some(num) = tok.strip_suffix('%') {
+                        if let Ok(v) = num.parse::<u8>() {
+                            return Some(v.min(100));
+                        }
+                    }
+                }
+            }
+        }
         None
     }
+
     pub fn set_brightness_wmi(_percent: u8) {}
-    pub fn set_volume_ps(_percent: u8) {}
+
+    pub fn set_volume_ps(percent: u8) {
+        let clamped = percent.min(100);
+        let frac = format!("{:.2}", clamped as f32 / 100.0);
+        if Command::new("wpctl")
+            .args(["set-volume", "@DEFAULT_AUDIO_SINK@", &frac])
+            .spawn()
+            .is_ok()
+        {
+            return;
+        }
+        let _ = Command::new("pactl")
+            .args(["set-sink-volume", "@DEFAULT_SINK@", &format!("{clamped}%")])
+            .spawn();
+    }
+
     pub fn send_app_menu_command(_hwnd_val: isize, _command: &str) {}
+
     pub fn check_for_updates() -> UpdateCheckResult {
         UpdateCheckResult {
             current_version: env!("CARGO_PKG_VERSION").into(),
             latest_version: env!("CARGO_PKG_VERSION").into(),
             update_available: false,
             release_title: "Up to Date".into(),
-            release_notes: "Preview mode.".into(),
+            release_notes: "Download the latest .deb or AppImage from GitHub Releases or Actions."
+                .into(),
             download_url: "https://github.com/SilentHunter629/mymacOS/releases".into(),
             has_direct_installer: false,
             published_at: String::new(),
-            source_kind: "preview".into(),
+            source_kind: if is_chromeos_env() {
+                "chromeos".into()
+            } else {
+                "linux".into()
+            },
         }
     }
-    pub fn download_and_run_update(_url: &str) -> Result<String, String> {
-        Ok("Opened release page (preview).".into())
+
+    pub fn download_and_run_update(url: &str) -> Result<String, String> {
+        let target = if url.trim().is_empty() {
+            "https://github.com/SilentHunter629/mymacOS/releases"
+        } else {
+            url.trim()
+        };
+        let _ = open_url_linux_or_chromeos(target);
+        Ok("Opened GitHub Releases in Chrome.".into())
     }
-    pub fn execute_system_action(_action: &str) {}
+
+    pub fn execute_system_action(action: &str) {
+        match action {
+            "explorer" => launch_target("explorer.exe"),
+            "phone_link" => {
+                let _ = open_url_linux_or_chromeos("https://messages.google.com/web");
+            }
+            "wifi_settings"
+            | "bluetooth_settings"
+            | "display_settings"
+            | "sound_settings"
+            | "power_settings"
+            | "touchpad_settings"
+            | "storage_settings"
+            | "windows_update"
+            | "personalization_settings" => {
+                let _ = open_url_linux_or_chromeos("chrome://os-settings");
+            }
+            "task_manager" => launch_target("taskmgr.exe"),
+            _ => {}
+        }
+    }
+
     pub fn scan_start_menu_apps() -> Vec<InstalledApp> {
-        vec![InstalledApp {
-            name: "File Explorer".into(),
-            path: "explorer.exe".into(),
-            category: "System".into(),
-            icon_data_url: None,
-        }]
+        let mut apps: Vec<InstalledApp> = vec![
+            InstalledApp {
+                name: "Chrome Browser".into(),
+                path: "https://www.google.com".into(),
+                category: "Browsers".into(),
+                icon_data_url: None,
+            },
+            InstalledApp {
+                name: "Files".into(),
+                path: "explorer.exe".into(),
+                category: "System".into(),
+                icon_data_url: None,
+            },
+            InstalledApp {
+                name: "Linux Terminal".into(),
+                path: "wt.exe".into(),
+                category: "Developer".into(),
+                icon_data_url: None,
+            },
+            InstalledApp {
+                name: "ChromeOS Settings".into(),
+                path: "chrome://os-settings".into(),
+                category: "System".into(),
+                icon_data_url: None,
+            },
+        ];
+        let mut seen: HashSet<String> = apps.iter().map(|a| a.name.to_lowercase()).collect();
+
+        let mut dirs: Vec<std::path::PathBuf> =
+            vec![std::path::PathBuf::from("/usr/share/applications")];
+        if let Ok(home) = std::env::var("HOME") {
+            dirs.push(Path::new(&home).join(".local/share/applications"));
+        }
+
+        for dir in dirs {
+            let Ok(entries) = std::fs::read_dir(&dir) else {
+                continue;
+            };
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if path.extension().and_then(|e| e.to_str()) != Some("desktop") {
+                    continue;
+                }
+                let Ok(content) = std::fs::read_to_string(&path) else {
+                    continue;
+                };
+                let mut in_entry = false;
+                let mut name = String::new();
+                let mut exec_cmd = String::new();
+                let mut cats = String::new();
+                let mut no_display = false;
+                let mut is_app = true;
+
+                for line in content.lines() {
+                    let t = line.trim();
+                    if t.starts_with('[') {
+                        in_entry = t == "[Desktop Entry]";
+                        continue;
+                    }
+                    if !in_entry {
+                        continue;
+                    }
+                    if let Some(v) = t.strip_prefix("Name=") {
+                        if name.is_empty() {
+                            name = v.trim().to_string();
+                        }
+                    } else if let Some(v) = t.strip_prefix("Exec=") {
+                        if exec_cmd.is_empty() {
+                            exec_cmd = v.trim().to_string();
+                        }
+                    } else if let Some(v) = t.strip_prefix("Categories=") {
+                        cats = v.trim().to_string();
+                    } else if t.eq_ignore_ascii_case("NoDisplay=true")
+                        || t.eq_ignore_ascii_case("Hidden=true")
+                    {
+                        no_display = true;
+                    } else if let Some(v) = t.strip_prefix("Type=") {
+                        is_app = v.trim().eq_ignore_ascii_case("Application");
+                    }
+                }
+
+                if !is_app || no_display || name.is_empty() || exec_cmd.is_empty() {
+                    continue;
+                }
+                let lower = name.to_lowercase();
+                if seen.contains(&lower) {
+                    continue;
+                }
+                seen.insert(lower);
+
+                let desktop_id = path
+                    .file_name()
+                    .and_then(|s| s.to_str())
+                    .map(|s| format!("desktop:{s}"))
+                    .unwrap_or(exec_cmd);
+                let category = classify_linux_category(&name, &cats);
+                apps.push(InstalledApp {
+                    name,
+                    path: desktop_id,
+                    category,
+                    icon_data_url: None,
+                });
+            }
+        }
+
+        apps.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+        apps
     }
+
     pub fn get_now_playing_media() -> NowPlayingMedia {
-        NowPlayingMedia::default()
+        let Ok(out) = Command::new("playerctl")
+            .args([
+                "metadata",
+                "--format",
+                "{{status}}\t{{playerName}}\t{{title}}\t{{artist}}\t{{album}}",
+            ])
+            .output()
+        else {
+            return NowPlayingMedia::default();
+        };
+        if !out.status.success() {
+            return NowPlayingMedia::default();
+        }
+        let line = String::from_utf8_lossy(&out.stdout);
+        let parts: Vec<&str> = line.trim().split('\t').collect();
+        if parts.len() < 3 {
+            return NowPlayingMedia::default();
+        }
+        let status = parts[0].trim();
+        let player = parts[1].trim();
+        let title = parts[2].trim();
+        let artist = parts.get(3).copied().unwrap_or("").trim();
+        let album = parts.get(4).copied().unwrap_or("").trim();
+        if title.is_empty() {
+            return NowPlayingMedia::default();
+        }
+        let accent = if player.to_lowercase().contains("spotify") {
+            "#1db954"
+        } else if player.to_lowercase().contains("music") {
+            "#fa233b"
+        } else {
+            "#0a84ff"
+        };
+        NowPlayingMedia {
+            has_session: true,
+            title: title.to_string(),
+            artist: artist.to_string(),
+            album: album.to_string(),
+            source_app: if player.is_empty() {
+                "Media".into()
+            } else {
+                player.to_string()
+            },
+            source_id: player.to_string(),
+            source_accent: accent.into(),
+            is_playing: status.eq_ignore_ascii_case("Playing"),
+            thumbnail_data_url: None,
+        }
     }
-    pub fn send_media_control(_action: &str) {}
+
+    pub fn send_media_control(action: &str) {
+        let cmd = match action {
+            "previous" | "prev" | "back" => "previous",
+            "next" | "skip" => "next",
+            "play_pause" | "toggle" => "play-pause",
+            _ => return,
+        };
+        let _ = Command::new("playerctl").arg(cmd).spawn();
+    }
+
     pub fn store_search_winget(_query: &str) -> Vec<StoreApp> {
         Vec::new()
     }
@@ -5192,80 +5615,358 @@ mod platform {
     }
     pub fn store_install_winget(id: &str, _source: Option<&str>) -> StoreActionResult {
         StoreActionResult {
-            ok: true,
-            message: format!("Installed {id} (preview)."),
+            ok: false,
+            message: format!("Use ChromeOS Play Store or apt to install {id}."),
         }
     }
     pub fn store_uninstall_winget(id: &str) -> StoreActionResult {
         StoreActionResult {
-            ok: true,
-            message: format!("Uninstalled {id} (preview)."),
+            ok: false,
+            message: format!("Use ChromeOS Settings or apt to remove {id}."),
         }
     }
     pub fn store_upgrade_all_winget() -> StoreActionResult {
         StoreActionResult {
             ok: true,
-            message: "All apps are up to date.".into(),
+            message: "ChromeOS updates are managed automatically by ChromeOS.".into(),
         }
     }
-    pub fn open_microsoft_store_uri(_product_id: Option<&str>) {}
+    pub fn open_microsoft_store_uri(_product_id: Option<&str>) {
+        let _ = open_url_linux_or_chromeos("https://play.google.com/store");
+    }
     pub fn list_windows_notifications() -> Vec<WindowsNotification> {
         Vec::new()
     }
+
     pub fn detect_hardware_profile(fallback_cpu: &str, fallback_os: &str) -> HardwareProfile {
-        seed_hardware_profile(fallback_cpu, fallback_os)
+        let mut profile = seed_hardware_profile(fallback_cpu, fallback_os);
+        let cros = is_chromeos_env();
+
+        let vendor = read_trimmed("/sys/devices/virtual/dmi/id/sys_vendor");
+        let product = read_trimmed("/sys/devices/virtual/dmi/id/product_name");
+        let family = read_trimmed("/sys/devices/virtual/dmi/id/product_family");
+
+        if !vendor.is_empty() || !product.is_empty() {
+            let (mfr, dev_name, dev_short) = build_device_names(&vendor, &product, &family);
+            if !mfr.is_empty() {
+                profile.manufacturer = mfr;
+            }
+            if !dev_name.is_empty() {
+                profile.device_name = dev_name;
+                profile.device_short_name = dev_short;
+            }
+        }
+        if cros
+            && (profile.device_short_name.is_empty()
+                || profile.device_short_name == "PC"
+                || profile.device_name.to_lowercase().contains("crosvm"))
+        {
+            profile.manufacturer = "Google".into();
+            profile.device_name = "Google Chromebook (ChromeOS)".into();
+            profile.device_short_name = "Chromebook".into();
+        }
+
+        // Read CPU from /proc/cpuinfo if sysinfo fallback was generic
+        if profile.cpu_brand.is_empty() || profile.cpu_brand == "Processor" {
+            if let Ok(cpuinfo) = std::fs::read_to_string("/proc/cpuinfo") {
+                for line in cpuinfo.lines() {
+                    if let Some((_, val)) = line.split_once(':') {
+                        if line.to_lowercase().starts_with("model name") {
+                            let (brand, short) = clean_cpu_names(val.trim());
+                            profile.cpu_brand = brand;
+                            profile.cpu_short = short;
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+
+        // Read GPU from lspci if available
+        if let Ok(out) = Command::new("lspci").output() {
+            if out.status.success() {
+                let text = String::from_utf8_lossy(&out.stdout);
+                let gpus: Vec<String> = text
+                    .lines()
+                    .filter(|l| {
+                        l.contains("VGA compatible controller")
+                            || l.contains("3D controller")
+                            || l.contains("Display controller")
+                    })
+                    .filter_map(|l| l.split(": ").nth(1))
+                    .map(|s| s.trim().to_string())
+                    .collect();
+                if !gpus.is_empty() {
+                    let (gpu_name, gpu_short, gpu_vendor, has_nvidia) = pick_primary_gpu(&gpus);
+                    profile.gpu_name = gpu_name;
+                    profile.gpu_short = gpu_short;
+                    profile.gpu_vendor = gpu_vendor;
+                    profile.has_nvidia_gpu = has_nvidia;
+                }
+            }
+        }
+        if cros
+            && (profile.gpu_name.is_empty()
+                || profile.gpu_name.to_lowercase().contains("virtio")
+                || profile.gpu_name == "Integrated Graphics")
+        {
+            profile.gpu_name = "ChromeOS GPU (Accelerated)".into();
+            profile.gpu_short = "ChromeOS GPU".into();
+            profile.gpu_vendor = "google".into();
+        }
+
+        // OS version: detect ChromeOS milestone cleanly
+        if cros {
+            let milestone = read_trimmed("/dev/.cros_milestone");
+            profile.os_version = if !milestone.is_empty() {
+                format!("ChromeOS M{milestone} (Linux)")
+            } else {
+                "ChromeOS (Linux)".into()
+            };
+        } else if let Ok(os_rel) = std::fs::read_to_string("/etc/os-release") {
+            for line in os_rel.lines() {
+                if let Some(val) = line.strip_prefix("PRETTY_NAME=") {
+                    let clean = val.trim().trim_matches('"');
+                    if !clean.is_empty() {
+                        profile.os_version = clean.to_string();
+                        break;
+                    }
+                }
+            }
+        }
+
+        profile
     }
+
+    fn linux_has_active_network() -> bool {
+        if let Ok(entries) = std::fs::read_dir("/sys/class/net") {
+            for entry in entries.flatten() {
+                let name = entry.file_name().to_string_lossy().to_string();
+                if name == "lo" {
+                    continue;
+                }
+                let state = std::fs::read_to_string(entry.path().join("operstate"))
+                    .unwrap_or_default()
+                    .trim()
+                    .to_lowercase();
+                if state == "up" {
+                    return true;
+                }
+            }
+        }
+        true
+    }
+
     pub fn get_wifi_quick_summary() -> (bool, String) {
-        (true, "Home-WiFi-6E".into())
+        if let Ok(out) = Command::new("nmcli")
+            .args(["-t", "-f", "ACTIVE,SSID", "dev", "wifi"])
+            .output()
+        {
+            if out.status.success() {
+                for line in String::from_utf8_lossy(&out.stdout).lines() {
+                    if let Some(ssid) = line.strip_prefix("yes:") {
+                        if !ssid.trim().is_empty() {
+                            return (true, ssid.trim().to_string());
+                        }
+                    }
+                }
+                return (false, String::new());
+            }
+        }
+        let online = linux_has_active_network();
+        (
+            online,
+            if online {
+                if is_chromeos_env() {
+                    "ChromeOS Wi-Fi".into()
+                } else {
+                    "Connected".into()
+                }
+            } else {
+                String::new()
+            },
+        )
     }
+
     pub fn scan_wifi_status() -> WifiStatus {
+        if let Ok(out) = Command::new("nmcli")
+            .args(["-t", "-f", "ACTIVE,SSID,SIGNAL,SECURITY", "dev", "wifi", "list"])
+            .output()
+        {
+            if out.status.success() {
+                let mut networks = Vec::new();
+                let mut current_ssid = String::new();
+                let mut current_signal = 0u8;
+                let mut connected = false;
+                let mut seen = HashSet::new();
+
+                for line in String::from_utf8_lossy(&out.stdout).lines() {
+                    let parts: Vec<&str> = line.split(':').collect();
+                    if parts.len() < 4 {
+                        continue;
+                    }
+                    let is_active = parts[0] == "yes";
+                    let ssid = parts[1].trim();
+                    if ssid.is_empty() || !seen.insert(ssid.to_string()) {
+                        continue;
+                    }
+                    let sig = parts[2].trim().parse::<u8>().unwrap_or(50).min(100);
+                    let sec = parts[3].trim();
+                    let secured = !sec.is_empty() && sec != "--";
+                    if is_active {
+                        connected = true;
+                        current_ssid = ssid.to_string();
+                        current_signal = sig;
+                    }
+                    networks.push(WifiNetwork {
+                        ssid: ssid.to_string(),
+                        signal_percent: sig,
+                        auth: if secured { sec.to_string() } else { "Open".into() },
+                        encryption: if secured { "AES".into() } else { "None".into() },
+                        secured,
+                        connected: is_active,
+                        saved: is_active,
+                        auto_connect: is_active,
+                        band: String::new(),
+                    });
+                }
+
+                return WifiStatus {
+                    interface_name: "Wi-Fi".into(),
+                    connected,
+                    current_ssid,
+                    signal_percent: current_signal,
+                    band: String::new(),
+                    auto_connect: connected,
+                    networks,
+                };
+            }
+        }
+
+        let online = linux_has_active_network();
+        let label = if is_chromeos_env() {
+            "ChromeOS Wi-Fi"
+        } else {
+            "Network"
+        };
         WifiStatus {
             interface_name: "Wi-Fi".into(),
-            connected: true,
-            current_ssid: "Home-WiFi-6E".into(),
-            signal_percent: 94,
-            band: "5 GHz".into(),
+            connected: online,
+            current_ssid: if online { label.into() } else { String::new() },
+            signal_percent: if online { 95 } else { 0 },
+            band: if is_chromeos_env() {
+                "Managed by ChromeOS".into()
+            } else {
+                String::new()
+            },
             auto_connect: true,
-            networks: vec![WifiNetwork {
-                ssid: "Home-WiFi-6E".into(),
-                signal_percent: 94,
-                auth: "WPA2-Personal".into(),
-                encryption: "CCMP".into(),
-                secured: true,
-                connected: true,
-                saved: true,
-                auto_connect: true,
-                band: "5 GHz".into(),
-            }],
+            networks: if online {
+                vec![WifiNetwork {
+                    ssid: label.into(),
+                    signal_percent: 95,
+                    auth: "WPA2/WPA3".into(),
+                    encryption: "AES".into(),
+                    secured: true,
+                    connected: true,
+                    saved: true,
+                    auto_connect: true,
+                    band: if is_chromeos_env() {
+                        "Managed by ChromeOS".into()
+                    } else {
+                        String::new()
+                    },
+                }]
+            } else {
+                Vec::new()
+            },
         }
     }
+
     pub fn wifi_connect(
         ssid: &str,
-        _password: Option<&str>,
+        password: Option<&str>,
         _auth_hint: Option<&str>,
         _auto_connect: bool,
     ) -> WifiActionResult {
-        WifiActionResult {
-            ok: true,
-            message: format!("Connected to {ssid} (preview)."),
+        let mut args = vec!["dev", "wifi", "connect", ssid];
+        if let Some(pw) = password {
+            if !pw.is_empty() {
+                args.push("password");
+                args.push(pw);
+            }
+        }
+        match Command::new("nmcli").args(&args).output() {
+            Ok(out) if out.status.success() => WifiActionResult {
+                ok: true,
+                message: format!("Connected to {ssid}."),
+            },
+            Ok(out) => WifiActionResult {
+                ok: false,
+                message: String::from_utf8_lossy(&out.stdout).trim().to_string(),
+            },
+            Err(_) => {
+                let _ = open_url_linux_or_chromeos("chrome://os-settings/internet");
+                WifiActionResult {
+                    ok: true,
+                    message: "Opened ChromeOS Wi-Fi Settings (host manages Wi-Fi).".into(),
+                }
+            }
         }
     }
+
     pub fn wifi_disconnect() -> WifiActionResult {
+        if let Ok(out) = Command::new("nmcli")
+            .args(["radio", "wifi", "off"])
+            .output()
+        {
+            if out.status.success() {
+                return WifiActionResult {
+                    ok: true,
+                    message: "Disconnected Wi-Fi.".into(),
+                };
+            }
+        }
+        let _ = open_url_linux_or_chromeos("chrome://os-settings/internet");
         WifiActionResult {
             ok: true,
-            message: "Disconnected from Wi-Fi (preview).".into(),
+            message: "Opened ChromeOS Wi-Fi Settings.".into(),
         }
     }
+
     pub fn wifi_forget_profile(ssid: &str) -> WifiActionResult {
+        if let Ok(out) = Command::new("nmcli")
+            .args(["connection", "delete", "id", ssid])
+            .output()
+        {
+            if out.status.success() {
+                return WifiActionResult {
+                    ok: true,
+                    message: format!("Forgot {ssid}."),
+                };
+            }
+        }
         WifiActionResult {
-            ok: true,
-            message: format!("Forgot {ssid} (preview)."),
+            ok: false,
+            message: "Manage saved networks in ChromeOS Quick Settings.".into(),
         }
     }
+
     pub fn wifi_set_auto_connect(ssid: &str, auto_connect: bool) -> WifiActionResult {
+        let val = if auto_connect { "yes" } else { "no" };
+        if let Ok(out) = Command::new("nmcli")
+            .args(["connection", "modify", ssid, "connection.autoconnect", val])
+            .output()
+        {
+            if out.status.success() {
+                return WifiActionResult {
+                    ok: true,
+                    message: format!("Updated auto-connect for {ssid}."),
+                };
+            }
+        }
         WifiActionResult {
-            ok: true,
-            message: format!("Auto-connect set to {auto_connect} for {ssid} (preview)."),
+            ok: false,
+            message: "Auto-connect is managed by ChromeOS Settings.".into(),
         }
     }
 }

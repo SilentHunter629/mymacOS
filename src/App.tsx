@@ -77,18 +77,29 @@ export const App: React.FC = () => {
   }, [glassTheme]);
 
   useEffect(() => {
+    const isUnified =
+      windowLabel === 'workspace' || windowLabel === 'desktop-preview';
+    if (!isUnified) return undefined;
+
     const onKey = (e: KeyboardEvent) => {
       if (e.altKey && e.code === 'Space') {
         e.preventDefault();
         setShowSpotlight((prev) => !prev);
+      } else if (e.altKey && e.code === 'KeyM') {
+        e.preventDefault();
+        setShowMessages((prev) => !prev);
+      } else if (e.altKey && e.code === 'KeyF') {
+        e.preventDefault();
+        if (document.fullscreenElement) {
+          document.exitFullscreen().catch(() => {});
+        } else {
+          document.documentElement.requestFullscreen?.().catch(() => {});
+        }
       }
     };
-    if (!isTauriRuntime()) {
-      window.addEventListener('keydown', onKey);
-      return () => window.removeEventListener('keydown', onKey);
-    }
-    return undefined;
-  }, []);
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [windowLabel]);
 
   const themeClass = glassTheme === 'light' ? 'theme-light' : '';
 
@@ -249,6 +260,7 @@ export const App: React.FC = () => {
     >
       <div className="h-[32px] shrink-0 w-full z-40">
         <MenuBar
+          unifiedWorkspace
           onToggleControlCenter={() => {
             setShowNC(false);
             setShowWifi(false);

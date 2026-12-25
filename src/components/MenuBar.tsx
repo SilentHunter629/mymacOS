@@ -20,6 +20,7 @@ import {
 
 interface MenuBarProps {
   secondary?: boolean;
+  unifiedWorkspace?: boolean;
   onToggleControlCenter?: () => void;
   onToggleNotificationCenter?: () => void;
   onToggleSpotlight?: () => void;
@@ -31,6 +32,7 @@ interface MenuBarProps {
 
 export const MenuBar: React.FC<MenuBarProps> = ({
   secondary = false,
+  unifiedWorkspace = false,
   onToggleControlCenter,
   onToggleNotificationCenter,
   onToggleSpotlight,
@@ -129,9 +131,11 @@ export const MenuBar: React.FC<MenuBarProps> = ({
     await setLowBatteryMode(next);
   };
 
+  const useInlineMenus = unifiedWorkspace || !isTauriRuntime();
+
   const handleShellMenuTrigger = (e?: React.MouseEvent) => {
     if (e) e.preventDefault();
-    if (isTauriRuntime()) {
+    if (!useInlineMenus) {
       void openShellMenu();
     } else {
       setMenuOpen((prev) => !prev);
@@ -167,7 +171,7 @@ export const MenuBar: React.FC<MenuBarProps> = ({
             </span>
           </button>
 
-          {!isTauriRuntime() && menuOpen && (
+          {useInlineMenus && menuOpen && (
             <div
               className="fixed left-2.5 top-[34px] w-60 rounded-[12px] p-1 solid-panel-surface animate-glass-reveal z-50 text-[13px]"
               onMouseLeave={() => setMenuOpen(false)}
@@ -297,7 +301,7 @@ export const MenuBar: React.FC<MenuBarProps> = ({
               type="button"
               onClick={(e) => {
                 const rect = e.currentTarget.getBoundingClientRect();
-                if (isTauriRuntime()) {
+                if (!useInlineMenus) {
                   void openMenuBarDropdown(item, Math.round(rect.left));
                 } else {
                   setPreviewDropdown((prev) =>
@@ -315,7 +319,7 @@ export const MenuBar: React.FC<MenuBarProps> = ({
           ))}
         </div>
 
-        {!isTauriRuntime() && previewDropdown && (
+        {useInlineMenus && previewDropdown && (
           <div
             className="fixed inset-0 z-50"
             onClick={() => setPreviewDropdown(null)}
