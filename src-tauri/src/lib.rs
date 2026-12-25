@@ -146,6 +146,18 @@ pub struct SystemTelemetry {
     pub gpu_vram_total_mb: f32,
     pub battery_percent: u8,
     pub is_charging: bool,
+    pub battery_health_percent: f32,
+    pub battery_design_mwh: u32,
+    pub battery_full_charge_mwh: u32,
+    pub battery_remaining_mwh: u32,
+    pub battery_cycle_count: u32,
+    pub battery_power_watts: f32,
+    pub battery_full_charge_minutes: u32,
+    pub battery_remaining_minutes: Option<u32>,
+    pub battery_time_to_full_minutes: Option<u32>,
+    pub battery_estimate_short: String,
+    pub battery_estimate_detail: String,
+    pub battery_estimate_source: String,
     pub volume_percent: u8,
     pub brightness_percent: u8,
     pub wifi_connected: bool,
@@ -2056,7 +2068,9 @@ fn get_system_telemetry(state: tauri::State<'_, AppState>) -> SystemTelemetry {
     } else {
         None
     };
-    let (battery_percent, is_charging) = win_shell::get_battery_info();
+    let batt = win_shell::get_battery_telemetry();
+    let battery_percent = batt.percent;
+    let is_charging = batt.is_charging;
     let (active_app_name, active_window_title) = win_shell::get_active_window_info();
     let volume_percent = if let Some(live_vol) = win_shell::get_master_volume_native() {
         if let Ok(mut guard) = state.volume_percent.lock() {
@@ -2100,6 +2114,18 @@ fn get_system_telemetry(state: tauri::State<'_, AppState>) -> SystemTelemetry {
         gpu_vram_total_mb: gpu.as_ref().map(|g| g.vram_total_mb).unwrap_or(0.0),
         battery_percent,
         is_charging,
+        battery_health_percent: batt.health_percent,
+        battery_design_mwh: batt.design_capacity_mwh,
+        battery_full_charge_mwh: batt.full_charge_capacity_mwh,
+        battery_remaining_mwh: batt.remaining_capacity_mwh,
+        battery_cycle_count: batt.cycle_count,
+        battery_power_watts: batt.power_watts,
+        battery_full_charge_minutes: batt.full_charge_minutes,
+        battery_remaining_minutes: batt.remaining_minutes,
+        battery_time_to_full_minutes: batt.time_to_full_minutes,
+        battery_estimate_short: batt.estimate_short,
+        battery_estimate_detail: batt.estimate_detail,
+        battery_estimate_source: batt.estimate_source,
         volume_percent,
         brightness_percent,
         wifi_connected,
@@ -3226,6 +3252,11 @@ pub fn run() {
             // Pre-warm installed desktop + Store apps cache so Application Search & App Fan open instantaneously
             std::thread::spawn(|| {
                 let _ = win_shell::scan_start_menu_apps();
+            });
+
+            // Pre-warm real battery health, capacity, cycle count, and rated runtime report in the background
+            std::thread::spawn(|| {
+                win_shell::prewarm_battery_telemetry();
             });
 
             #[cfg(target_os = "windows")]

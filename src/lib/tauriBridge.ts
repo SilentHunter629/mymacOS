@@ -18,6 +18,18 @@ export interface SystemTelemetry {
   gpu_vram_total_mb: number;
   battery_percent: number;
   is_charging: boolean;
+  battery_health_percent?: number;
+  battery_design_mwh?: number;
+  battery_full_charge_mwh?: number;
+  battery_remaining_mwh?: number;
+  battery_cycle_count?: number;
+  battery_power_watts?: number;
+  battery_full_charge_minutes?: number;
+  battery_remaining_minutes?: number | null;
+  battery_time_to_full_minutes?: number | null;
+  battery_estimate_short?: string;
+  battery_estimate_detail?: string;
+  battery_estimate_source?: string;
   volume_percent: number;
   brightness_percent: number;
   wifi_connected: boolean;
@@ -115,6 +127,18 @@ const MOCK_TELEMETRY: SystemTelemetry = {
   gpu_vram_total_mb: 8192,
   battery_percent: 92,
   is_charging: true,
+  battery_health_percent: 96.2,
+  battery_design_mwh: 84000,
+  battery_full_charge_mwh: 80800,
+  battery_remaining_mwh: 74336,
+  battery_cycle_count: 54,
+  battery_power_watts: 0,
+  battery_full_charge_minutes: 900,
+  battery_remaining_minutes: 828,
+  battery_time_to_full_minutes: null,
+  battery_estimate_short: '~13h 48m',
+  battery_estimate_detail: 'Plugged in · ~13h 48m est. on battery (96.2% health)',
+  battery_estimate_source: 'health_rated',
   volume_percent: 68,
   brightness_percent: 84,
   wifi_connected: true,
@@ -240,8 +264,22 @@ interface WebHardwareSnapshot {
 }
 
 let cachedWebHardware: WebHardwareSnapshot | null = null;
-let liveWebBattery: { level: number; charging: boolean } | null = null;
+let liveWebBattery: {
+  level: number;
+  charging: boolean;
+  dischargingTime: number;
+  chargingTime: number;
+} | null = null;
 let batteryInitStarted = false;
+
+function formatMinutesHm(totalMinutes: number): string {
+  const mins = Math.max(1, Math.round(totalMinutes));
+  const h = Math.floor(mins / 60);
+  const m = mins % 60;
+  if (h === 0) return `${m}m`;
+  if (m === 0) return `${h}h`;
+  return `${h}h ${m}m`;
+}
 
 function initWebBatteryMonitor(): void {
   if (batteryInitStarted || typeof navigator === 'undefined') return;
@@ -250,6 +288,8 @@ function initWebBatteryMonitor(): void {
     getBattery?: () => Promise<{
       level: number;
       charging: boolean;
+      dischargingTime: number;
+      chargingTime: number;
       addEventListener: (ev: string, fn: () => void) => void;
     }>;
   };
@@ -261,11 +301,15 @@ function initWebBatteryMonitor(): void {
           liveWebBattery = {
             level: Math.round(Math.max(0, Math.min(1, bat.level)) * 100),
             charging: Boolean(bat.charging),
+            dischargingTime: Number(bat.dischargingTime),
+            chargingTime: Number(bat.chargingTime),
           };
         };
         update();
         bat.addEventListener('levelchange', update);
         bat.addEventListener('chargingchange', update);
+        bat.addEventListener('dischargingtimechange', update);
+        bat.addEventListener('chargingtimechange', update);
       })
       .catch(() => {});
   }
@@ -353,6 +397,43 @@ export async function getSystemTelemetry(): Promise<SystemTelemetry> {
     initWebBatteryMonitor();
     const hw = detectWebHardware();
     const online = typeof navigator !== 'undefined' ? navigator.onLine : true;
+    const battPct = liveWebBattery ? liveWebBattery.level : MOCK_TELEMETRY.battery_percent;
+    const isCharging = liveWebBattery ? liveWebBattery.charging : MOCK_TELEMETRY.is_charging;
+    const fullChargeMins = hw.isChromeOS ? 900 : 600; // 15h Chromebook baseline
+    const scaledMins = Math.max(1, Math.round((fullChargeMins * battPct) / 100));
+    let estShort = `~${formatMinutesHm(scaledMins)}`;
+    let estDetail = isCharging
+      ? `Plugged in · ~${formatMinutesHm(scaledMins)} est. on battery`
+      : `~${formatMinutesHm(scaledMins)} remaining`;
+    let remMins: number | null = scaledMins;
+    let ttfMins: number | null = null;
+    let estSource = 'health_rated';
+
+    if (liveWebBattery) {
+      if (
+        !isCharging &&
+        Number.isFinite(liveWebBattery.dischargingTime) &&
+        liveWebBattery.dischargingTime >= 60
+      ) {
+        remMins = Math.round(liveWebBattery.dischargingTime / 60);
+        const hm = formatMinutesHm(remMins);
+        estShort = hm;
+        estDetail = `${hm} remaining (live ChromeOS estimate)`;
+        estSource = 'os_kernel';
+      } else if (
+        isCharging &&
+        Number.isFinite(liveWebBattery.chargingTime) &&
+        liveWebBattery.chargingTime >= 60 &&
+        battPct < 99
+      ) {
+        ttfMins = Math.round(liveWebBattery.chargingTime / 60);
+        const ttfHm = formatMinutesHm(ttfMins);
+        estShort = `${ttfHm} to full`;
+        estDetail = `${ttfHm} until full · ~${formatMinutesHm(scaledMins)} on battery`;
+        estSource = 'charging';
+      }
+    }
+
     return {
       ...MOCK_TELEMETRY,
       cpu_brand: hw.cpuBrand,
@@ -366,8 +447,14 @@ export async function getSystemTelemetry(): Promise<SystemTelemetry> {
       device_name: hw.deviceName,
       device_short_name: hw.deviceShortName,
       system_name: hw.systemName,
-      battery_percent: liveWebBattery ? liveWebBattery.level : MOCK_TELEMETRY.battery_percent,
-      is_charging: liveWebBattery ? liveWebBattery.charging : MOCK_TELEMETRY.is_charging,
+      battery_percent: battPct,
+      is_charging: isCharging,
+      battery_full_charge_minutes: fullChargeMins,
+      battery_remaining_minutes: remMins,
+      battery_time_to_full_minutes: ttfMins,
+      battery_estimate_short: estShort,
+      battery_estimate_detail: estDetail,
+      battery_estimate_source: estSource,
       wifi_connected: online,
       wifi_name: online ? (hw.isChromeOS ? 'ChromeOS Wi-Fi' : 'Home-WiFi-6E') : 'Offline',
     };

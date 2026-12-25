@@ -1217,16 +1217,91 @@ export const SettingsApp: React.FC<SettingsAppProps> = ({ onClose, onThemeChange
             {/* 8. BATTERY & POWER */}
             {section === 'battery' && (
               <div className="rounded-2xl p-4 liquid-pill space-y-3">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <div className="font-semibold">Battery Level</div>
-                    <div className="text-[11.5px] opacity-65">
-                      {telemetry?.is_charging ? 'Plugged in & Charging' : 'On Battery Power'}
+                <div className="flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="font-semibold">Battery Level &amp; Live Estimate</div>
+                    <div className="text-[11.5px] opacity-70 truncate">
+                      {telemetry?.battery_estimate_detail ||
+                        (telemetry?.is_charging ? 'Plugged in & Charging' : 'On Battery Power')}
                     </div>
                   </div>
-                  <span className="text-[20px] font-light tabular-nums">
-                    {telemetry?.battery_percent ?? 92}%
-                  </span>
+                  <div className="text-right shrink-0">
+                    <div className="text-[20px] font-light tabular-nums leading-tight">
+                      {telemetry?.battery_percent ?? 92}%
+                    </div>
+                    {telemetry?.battery_estimate_short && (
+                      <div className="text-[11px] font-medium text-sky-400 tabular-nums">
+                        {telemetry.battery_estimate_short}
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* Live Battery Health & Capacity Diagnostics */}
+                <div className="rounded-xl p-3 bg-white/6 border border-white/10 space-y-2">
+                  <div className="flex items-center justify-between text-[12px]">
+                    <span className="font-medium">Actual Battery Health</span>
+                    <span className="font-semibold tabular-nums text-emerald-400">
+                      {telemetry?.battery_health_percent
+                        ? `${telemetry.battery_health_percent.toFixed(1)}%`
+                        : '100%'}
+                    </span>
+                  </div>
+                  <div className="w-full h-1.5 rounded-full bg-white/12 overflow-hidden">
+                    <div
+                      className="h-full rounded-full transition-all"
+                      style={{
+                        width: `${Math.min(100, telemetry?.battery_health_percent ?? 100)}%`,
+                        background:
+                          (telemetry?.battery_health_percent ?? 100) >= 80
+                            ? '#30d158'
+                            : (telemetry?.battery_health_percent ?? 100) >= 60
+                              ? '#facc15'
+                              : '#ff453a',
+                      }}
+                    />
+                  </div>
+                  <div className="grid grid-cols-3 gap-2 pt-1 text-[11px]">
+                    <div>
+                      <div className="opacity-55">Capacity</div>
+                      <div className="font-medium tabular-nums">
+                        {telemetry?.battery_full_charge_mwh && telemetry?.battery_design_mwh
+                          ? `${(telemetry.battery_full_charge_mwh / 1000).toFixed(1)} / ${(
+                              telemetry.battery_design_mwh / 1000
+                            ).toFixed(1)} Wh`
+                          : 'Detected'}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="opacity-55">Rated Full Life</div>
+                      <div className="font-medium tabular-nums">
+                        {telemetry?.battery_full_charge_minutes
+                          ? (() => {
+                              const mins = telemetry.battery_full_charge_minutes;
+                              const h = Math.floor(mins / 60);
+                              const m = mins % 60;
+                              return h === 0 ? `${m}m` : m === 0 ? `${h}h` : `${h}h ${m}m`;
+                            })()
+                          : 'Calibrating'}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="opacity-55">
+                        {telemetry?.battery_power_watts && telemetry.battery_power_watts > 0
+                          ? telemetry.is_charging
+                            ? 'Charge Rate'
+                            : 'Live Draw'
+                          : 'Cycle Count'}
+                      </div>
+                      <div className="font-medium tabular-nums">
+                        {telemetry?.battery_power_watts && telemetry.battery_power_watts > 0
+                          ? `${telemetry.battery_power_watts.toFixed(1)} W`
+                          : telemetry?.battery_cycle_count
+                            ? `${telemetry.battery_cycle_count} cycles`
+                            : 'AC Idle'}
+                      </div>
+                    </div>
+                  </div>
                 </div>
                 <div className="flex items-center justify-between border-t border-white/10 pt-3">
                   <div>

@@ -402,7 +402,7 @@ export const WidgetsBoard: React.FC = () => {
             )}
 
             {w.kind === 'battery' && (
-              <div className="flex flex-col justify-between h-full gap-2">
+              <div className="flex flex-col justify-between h-full gap-1.5">
                 <div className="flex items-center justify-between text-[12px] font-semibold">
                   <span>Battery</span>
                   {telemetry?.is_charging ? (
@@ -411,12 +411,33 @@ export const WidgetsBoard: React.FC = () => {
                     <Battery className="w-4 h-4 opacity-80" />
                   )}
                 </div>
-                <div className="text-[24px] font-light tabular-nums leading-none">{battPct}%</div>
+                <div className="flex items-baseline justify-between gap-2">
+                  <div className="text-[24px] font-light tabular-nums leading-none">{battPct}%</div>
+                  {telemetry?.battery_estimate_short && (
+                    <div className="text-[11px] font-medium opacity-80 tabular-nums truncate">
+                      {telemetry.battery_estimate_short}
+                    </div>
+                  )}
+                </div>
                 <div className="w-full h-1.5 rounded-full bg-white/15 overflow-hidden">
                   <div
                     className="h-full rounded-full"
                     style={{ width: `${battPct}%`, background: w.accent }}
                   />
+                </div>
+                <div className="flex items-center justify-between text-[10.5px] opacity-65 tabular-nums truncate">
+                  <span>
+                    {telemetry?.battery_health_percent
+                      ? `${Math.round(telemetry.battery_health_percent)}% Health`
+                      : telemetry?.is_charging
+                        ? 'Plugged In'
+                        : 'On Battery'}
+                  </span>
+                  {telemetry?.battery_power_watts && telemetry.battery_power_watts > 0 ? (
+                    <span>{telemetry.battery_power_watts.toFixed(1)}W</span>
+                  ) : telemetry?.battery_full_charge_mwh ? (
+                    <span>{(telemetry.battery_full_charge_mwh / 1000).toFixed(1)} Wh</span>
+                  ) : null}
                 </div>
               </div>
             )}

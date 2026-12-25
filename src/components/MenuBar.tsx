@@ -438,16 +438,38 @@ export const MenuBar: React.FC<MenuBarProps> = ({
           </svg>
         </button>
 
-        {/* Dynamic Battery Capsule (Green >=25%, Yellow <25%, Red <=10%, Lightning Bolt when Charging, Yellow + LBM in Low Battery Mode) */}
+        {/* Dynamic Battery Capsule (Green >=25%, Yellow <25%, Red <=10%, Lightning Bolt when Charging, Yellow + LBM in Low Battery Mode) + Live Time Estimate */}
         <button
           type="button"
           onClick={() => void handleToggleLowBattery()}
-          className="hidden sm:flex items-center gap-1.5 px-1 py-0.5 rounded-[5px] hover:bg-white/15 transition-colors cursor-pointer"
-          title={`${battPct}% · ${isCharging ? 'Plugged In & Charging' : 'On Battery'}${
+          className="hidden sm:flex items-center gap-1.5 px-1.5 py-0.5 rounded-[5px] hover:bg-white/15 transition-colors cursor-pointer"
+          title={`${battPct}% · ${
+            telemetry?.battery_estimate_detail ||
+            (isCharging ? 'Plugged In & Charging' : 'On Battery')
+          }${
+            telemetry?.battery_health_percent
+              ? ` · Battery Health ${telemetry.battery_health_percent.toFixed(1)}%`
+              : ''
+          }${
+            telemetry?.battery_full_charge_mwh && telemetry?.battery_design_mwh
+              ? ` (${(telemetry.battery_full_charge_mwh / 1000).toFixed(1)} / ${(
+                  telemetry.battery_design_mwh / 1000
+                ).toFixed(1)} Wh${
+                  telemetry.battery_cycle_count
+                    ? ` · ${telemetry.battery_cycle_count} cycles`
+                    : ''
+                })`
+              : ''
+          }${
             lowBatteryMode ? ' · Low Battery Mode (LBM ON)' : ''
           } — Click to toggle Low Battery Mode`}
         >
           <span className="text-[12px] tabular-nums opacity-85">{battPct}%</span>
+          {telemetry?.battery_estimate_short && (
+            <span className="hidden lg:inline text-[11px] tabular-nums opacity-70">
+              {telemetry.battery_estimate_short}
+            </span>
+          )}
           {lowBatteryMode ? (
             <div className="flex items-center gap-0.5">
               {isCharging && (

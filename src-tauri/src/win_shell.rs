@@ -44,6 +44,84 @@ pub struct WifiActionResult {
     pub message: String,
 }
 
+#[derive(Debug, Clone, Serialize, Default)]
+pub struct BatteryTelemetry {
+    pub percent: u8,
+    pub is_charging: bool,
+    pub has_battery: bool,
+    pub health_percent: f32,
+    pub design_capacity_mwh: u32,
+    pub full_charge_capacity_mwh: u32,
+    pub remaining_capacity_mwh: u32,
+    pub cycle_count: u32,
+    pub power_watts: f32,
+    pub full_charge_minutes: u32,
+    pub remaining_minutes: Option<u32>,
+    pub time_to_full_minutes: Option<u32>,
+    pub estimate_short: String,
+    pub estimate_detail: String,
+    pub estimate_source: String,
+}
+
+pub fn format_battery_duration_hm(total_minutes: u32) -> String {
+    let mins = total_minutes.max(1);
+    let h = mins / 60;
+    let m = mins % 60;
+    if h == 0 {
+        format!("{m}m")
+    } else if m == 0 {
+        format!("{h}h")
+    } else {
+        format!("{h}h {m}m")
+    }
+}
+
+fn parse_iso8601_duration_minutes(raw: &str) -> Option<u32> {
+    let s = raw.trim();
+    if !s.starts_with('P') {
+        return None;
+    }
+    let mut days: u64 = 0;
+    let mut hours: u64 = 0;
+    let mut mins: u64 = 0;
+    let mut secs: u64 = 0;
+    let mut in_time = false;
+    let mut num: u64 = 0;
+    let mut has_num = false;
+
+    for ch in s[1..].chars() {
+        if ch == 'T' {
+            in_time = true;
+            num = 0;
+            has_num = false;
+        } else if ch.is_ascii_digit() {
+            num = num.saturating_mul(10).saturating_add((ch as u8 - b'0') as u64);
+            has_num = true;
+        } else if has_num {
+            match (in_time, ch) {
+                (false, 'D') => days = num,
+                (true, 'H') => hours = num,
+                (true, 'M') => mins = num,
+                (true, 'S') => secs = num,
+                _ => {}
+            }
+            num = 0;
+            has_num = false;
+        }
+    }
+
+    let total_secs = days
+        .saturating_mul(86_400)
+        .saturating_add(hours.saturating_mul(3600))
+        .saturating_add(mins.saturating_mul(60))
+        .saturating_add(secs);
+    if total_secs < 60 {
+        None
+    } else {
+        Some(((total_secs + 30) / 60).min(2400) as u32)
+    }
+}
+
 fn is_placeholder_hw_str(s: &str) -> bool {
     let lower = s.trim().to_lowercase();
     lower.is_empty()
@@ -501,8 +579,9 @@ pub enum ForegroundSurface {
 #[cfg(target_os = "windows")]
 mod platform {
     use super::{
-        build_device_names, clean_cpu_names, pick_primary_gpu, seed_hardware_profile,
-        ActiveAppTarget, ForegroundSurface, GpuTelemetry, HardwareProfile, InstalledApp,
+        build_device_names, clean_cpu_names, format_battery_duration_hm,
+        parse_iso8601_duration_minutes, pick_primary_gpu, seed_hardware_profile, ActiveAppTarget,
+        BatteryTelemetry, ForegroundSurface, GpuTelemetry, HardwareProfile, InstalledApp,
         NowPlayingMedia, RunningWindow, StoreActionResult, StoreApp, UpdateCheckResult,
         WifiActionResult, WifiNetwork, WifiStatus, WindowTrackSnapshot, WindowsNotification,
     };
@@ -2035,20 +2114,433 @@ mod platform {
         }
     }
 
-    pub fn get_battery_info() -> (u8, bool) {
+    #[derive(Clone, Default)]
+    struct BatteryStaticReport {
+        design_capacity_mwh: u32,
+        full_charge_capacity_mwh: u32,
+        cycle_count: u32,
+        full_charge_active_minutes: Option<u32>,
+        design_active_minutes: Option<u32>,
+    }
+
+    #[derive(Clone, Default)]
+    struct BatteryLiveSample {
+        full_charge_capacity_mwh: u32,
+        remaining_capacity_mwh: u32,
+        discharge_rate_mw: u32,
+        charge_rate_mw: u32,
+        ema_discharge_mw: f64,
+    }
+
+    static BATTERY_STATIC_CACHE: OnceLock<Mutex<Option<(Instant, BatteryStaticReport)>>> =
+        OnceLock::new();
+    static BATTERY_STATIC_INFLIGHT: OnceLock<std::sync::atomic::AtomicBool> = OnceLock::new();
+    static BATTERY_LIVE_CACHE: OnceLock<Mutex<Option<(Instant, BatteryLiveSample)>>> =
+        OnceLock::new();
+    static BATTERY_LIVE_INFLIGHT: OnceLock<std::sync::atomic::AtomicBool> = OnceLock::new();
+
+    fn extract_xml_tag_value(xml: &str, tag: &str) -> Option<String> {
+        let open = format!("<{tag}>");
+        let close = format!("</{tag}>");
+        let start = xml.find(&open)? + open.len();
+        let rest = &xml[start..];
+        let end = rest.find(&close)?;
+        let val = rest[..end].trim();
+        if val.is_empty() {
+            None
+        } else {
+            Some(val.to_string())
+        }
+    }
+
+    fn query_windows_battery_static_report() -> BatteryStaticReport {
+        let mut rep = BatteryStaticReport::default();
+        let ts = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let tmp_path = std::env::temp_dir().join(format!("mymacos_batrep_{ts}.xml"));
+        let out_arg = tmp_path.to_string_lossy().to_string();
+
+        let ok = Command::new("powercfg")
+            .args(["/batteryreport", "/xml", "/output", &out_arg])
+            .creation_flags(CREATE_NO_WINDOW)
+            .output()
+            .map(|o| o.status.success())
+            .unwrap_or(false);
+
+        let xml_raw = if ok {
+            std::fs::read_to_string(&tmp_path).ok()
+        } else {
+            None
+        };
+        let _ = std::fs::remove_file(&tmp_path);
+
+        let Some(xml) = xml_raw else {
+            return rep;
+        };
+
+        if let Some(bat_start) = xml.find("<Batteries") {
+            let bat_slice = &xml[bat_start..];
+            let bat_end = bat_slice.find("</Batteries>").unwrap_or(bat_slice.len());
+            let bat_block = &bat_slice[..bat_end];
+            if let Some(v) = extract_xml_tag_value(bat_block, "DesignCapacity")
+                .and_then(|s| s.parse::<u32>().ok())
+            {
+                rep.design_capacity_mwh = v;
+            }
+            if let Some(v) = extract_xml_tag_value(bat_block, "FullChargeCapacity")
+                .and_then(|s| s.parse::<u32>().ok())
+            {
+                rep.full_charge_capacity_mwh = v;
+            }
+            if let Some(v) = extract_xml_tag_value(bat_block, "CycleCount")
+                .and_then(|s| s.parse::<u32>().ok())
+            {
+                rep.cycle_count = v;
+            }
+        }
+
+        if let Some(re_start) = xml.find("<RuntimeEstimates") {
+            let re_slice = &xml[re_start..];
+            let re_end = re_slice
+                .find("</RuntimeEstimates>")
+                .unwrap_or(re_slice.len());
+            let re_block = &re_slice[..re_end];
+
+            if let Some(fc_start) = re_block.find("<FullChargeCapacity>") {
+                let fc_slice = &re_block[fc_start..];
+                let fc_end = fc_slice
+                    .find("</FullChargeCapacity>")
+                    .unwrap_or(fc_slice.len());
+                if let Some(dur) = extract_xml_tag_value(&fc_slice[..fc_end], "ActiveRuntime") {
+                    rep.full_charge_active_minutes = parse_iso8601_duration_minutes(&dur);
+                }
+            }
+            if let Some(dc_start) = re_block.find("<DesignCapacity>") {
+                let dc_slice = &re_block[dc_start..];
+                let dc_end = dc_slice
+                    .find("</DesignCapacity>")
+                    .unwrap_or(dc_slice.len());
+                if let Some(dur) = extract_xml_tag_value(&dc_slice[..dc_end], "ActiveRuntime") {
+                    rep.design_active_minutes = parse_iso8601_duration_minutes(&dur);
+                }
+            }
+        }
+
+        rep
+    }
+
+    fn query_windows_battery_live_sample(prev_ema: f64) -> BatteryLiveSample {
+        let script = r#"
+$fc = (Get-CimInstance -Namespace root\WMI -ClassName BatteryFullChargedCapacity -ErrorAction SilentlyContinue | Select-Object -First 1).FullChargedCapacity
+$st = Get-CimInstance -Namespace root\WMI -ClassName BatteryStatus -ErrorAction SilentlyContinue | Select-Object -First 1
+[PSCustomObject]@{
+  fc = if ($fc) { [uint32]$fc } else { 0 }
+  rem = if ($st -and $st.RemainingCapacity) { [uint32]$st.RemainingCapacity } else { 0 }
+  dr = if ($st -and $st.DischargeRate) { [uint32]$st.DischargeRate } else { 0 }
+  cr = if ($st -and $st.ChargeRate) { [uint32]$st.ChargeRate } else { 0 }
+} | ConvertTo-Json -Compress
+"#;
+        let mut sample = BatteryLiveSample {
+            ema_discharge_mw: prev_ema,
+            ..Default::default()
+        };
+        let Ok(out) = Command::new("powershell")
+            .args(["-NoProfile", "-WindowStyle", "Hidden", "-Command", script])
+            .creation_flags(CREATE_NO_WINDOW)
+            .output()
+        else {
+            return sample;
+        };
+        if !out.status.success() {
+            return sample;
+        }
+        let raw = String::from_utf8_lossy(&out.stdout);
+        let Ok(val) = serde_json::from_str::<serde_json::Value>(raw.trim()) else {
+            return sample;
+        };
+        sample.full_charge_capacity_mwh =
+            val.get("fc").and_then(|v| v.as_u64()).unwrap_or(0) as u32;
+        sample.remaining_capacity_mwh =
+            val.get("rem").and_then(|v| v.as_u64()).unwrap_or(0) as u32;
+        sample.discharge_rate_mw = val.get("dr").and_then(|v| v.as_u64()).unwrap_or(0) as u32;
+        sample.charge_rate_mw = val.get("cr").and_then(|v| v.as_u64()).unwrap_or(0) as u32;
+
+        if (1000..=180_000).contains(&sample.discharge_rate_mw) {
+            let cur = sample.discharge_rate_mw as f64;
+            sample.ema_discharge_mw = if prev_ema > 500.0 {
+                prev_ema * 0.65 + cur * 0.35
+            } else {
+                cur
+            };
+        }
+        sample
+    }
+
+    pub fn prewarm_battery_telemetry() {
+        let static_cache = BATTERY_STATIC_CACHE.get_or_init(|| Mutex::new(None));
+        let rep = query_windows_battery_static_report();
+        if let Ok(mut guard) = static_cache.lock() {
+            *guard = Some((Instant::now(), rep));
+        }
+        let live_cache = BATTERY_LIVE_CACHE.get_or_init(|| Mutex::new(None));
+        let sample = query_windows_battery_live_sample(0.0);
+        if let Ok(mut guard) = live_cache.lock() {
+            *guard = Some((Instant::now(), sample));
+        }
+    }
+
+    fn trigger_battery_refresh_if_needed() {
+        let static_cache = BATTERY_STATIC_CACHE.get_or_init(|| Mutex::new(None));
+        let static_stale = static_cache
+            .lock()
+            .ok()
+            .map(|g| {
+                g.as_ref()
+                    .map(|(ts, _)| ts.elapsed() > Duration::from_secs(900))
+                    .unwrap_or(true)
+            })
+            .unwrap_or(true);
+
+        if static_stale {
+            let inflight = BATTERY_STATIC_INFLIGHT
+                .get_or_init(|| std::sync::atomic::AtomicBool::new(false));
+            if !inflight.swap(true, std::sync::atomic::Ordering::SeqCst) {
+                std::thread::spawn(move || {
+                    let rep = query_windows_battery_static_report();
+                    let cache = BATTERY_STATIC_CACHE.get_or_init(|| Mutex::new(None));
+                    if let Ok(mut guard) = cache.lock() {
+                        *guard = Some((Instant::now(), rep));
+                    }
+                    if let Some(flag) = BATTERY_STATIC_INFLIGHT.get() {
+                        flag.store(false, std::sync::atomic::Ordering::SeqCst);
+                    }
+                });
+            }
+        }
+
+        let live_cache = BATTERY_LIVE_CACHE.get_or_init(|| Mutex::new(None));
+        let (live_stale, prev_ema) = live_cache
+            .lock()
+            .ok()
+            .map(|g| match g.as_ref() {
+                Some((ts, s)) => (ts.elapsed() > Duration::from_secs(10), s.ema_discharge_mw),
+                None => (true, 0.0),
+            })
+            .unwrap_or((true, 0.0));
+
+        if live_stale {
+            let inflight = BATTERY_LIVE_INFLIGHT
+                .get_or_init(|| std::sync::atomic::AtomicBool::new(false));
+            if !inflight.swap(true, std::sync::atomic::Ordering::SeqCst) {
+                std::thread::spawn(move || {
+                    let sample = query_windows_battery_live_sample(prev_ema);
+                    let cache = BATTERY_LIVE_CACHE.get_or_init(|| Mutex::new(None));
+                    if let Ok(mut guard) = cache.lock() {
+                        *guard = Some((Instant::now(), sample));
+                    }
+                    if let Some(flag) = BATTERY_LIVE_INFLIGHT.get() {
+                        flag.store(false, std::sync::atomic::Ordering::SeqCst);
+                    }
+                });
+            }
+        }
+    }
+
+    pub fn get_battery_telemetry() -> BatteryTelemetry {
+        trigger_battery_refresh_if_needed();
+
+        let mut pct: u8 = 100;
+        let mut is_charging = true;
+        let mut has_battery = true;
+        let mut kernel_life_secs: Option<u32> = None;
+
         unsafe {
             let mut status: SYSTEM_POWER_STATUS = std::mem::zeroed();
             if GetSystemPowerStatus(&mut status) != 0 {
-                let pct = if status.BatteryLifePercent <= 100 {
+                if status.BatteryFlag == 128 {
+                    has_battery = false;
+                }
+                pct = if status.BatteryLifePercent <= 100 {
                     status.BatteryLifePercent
                 } else {
                     100
                 };
-                let charging = status.ACLineStatus == 1;
-                return (pct, charging);
+                is_charging = status.ACLineStatus == 1;
+                if status.BatteryLifeTime != u32::MAX && status.BatteryLifeTime >= 60 {
+                    kernel_life_secs = Some(status.BatteryLifeTime);
+                }
             }
         }
-        (100, true)
+
+        if !has_battery {
+            return BatteryTelemetry {
+                percent: 100,
+                is_charging: true,
+                has_battery: false,
+                health_percent: 100.0,
+                estimate_short: "AC Power".into(),
+                estimate_detail: "Desktop / AC Power (No Battery)".into(),
+                estimate_source: "ac_only".into(),
+                ..Default::default()
+            };
+        }
+
+        let static_rep = BATTERY_STATIC_CACHE
+            .get()
+            .and_then(|c| c.lock().ok())
+            .and_then(|g| g.as_ref().map(|(_, r)| r.clone()))
+            .unwrap_or_default();
+
+        let live = BATTERY_LIVE_CACHE
+            .get()
+            .and_then(|c| c.lock().ok())
+            .and_then(|g| g.as_ref().map(|(_, s)| s.clone()))
+            .unwrap_or_default();
+
+        let design_mwh = static_rep.design_capacity_mwh;
+        let full_mwh = if live.full_charge_capacity_mwh > 0 {
+            live.full_charge_capacity_mwh
+        } else {
+            static_rep.full_charge_capacity_mwh
+        };
+        let remaining_mwh = if live.remaining_capacity_mwh > 0 {
+            live.remaining_capacity_mwh
+        } else if full_mwh > 0 {
+            ((full_mwh as f64) * (pct as f64 / 100.0)).round() as u32
+        } else {
+            0
+        };
+
+        let health_percent = if design_mwh > 0 && full_mwh > 0 {
+            ((full_mwh as f32 / design_mwh as f32) * 100.0).clamp(1.0, 100.0)
+        } else {
+            100.0
+        };
+
+        let full_charge_minutes: u32 = if let Some(fc_mins) = static_rep.full_charge_active_minutes
+        {
+            fc_mins.clamp(25, 2400)
+        } else if let Some(dc_mins) = static_rep.design_active_minutes {
+            ((dc_mins as f32) * (health_percent / 100.0))
+                .round()
+                .clamp(25.0, 2400.0) as u32
+        } else if live.ema_discharge_mw >= 1500.0 && full_mwh > 0 {
+            ((full_mwh as f64 / live.ema_discharge_mw) * 60.0)
+                .round()
+                .clamp(25.0, 2400.0) as u32
+        } else {
+            let full_wh = if full_mwh > 0 {
+                full_mwh as f32 / 1000.0
+            } else {
+                60.0
+            };
+            ((full_wh / 8.5) * 60.0).round().clamp(45.0, 1440.0) as u32
+        };
+
+        let charge_ratio = if full_mwh > 0 && remaining_mwh > 0 {
+            (remaining_mwh as f64 / full_mwh as f64).clamp(0.01, 1.0)
+        } else {
+            (pct as f64 / 100.0).clamp(0.01, 1.0)
+        };
+        let health_scaled_remaining = ((full_charge_minutes as f64) * charge_ratio)
+            .round()
+            .clamp(1.0, 2400.0) as u32;
+
+        let mut remaining_minutes = Some(health_scaled_remaining);
+        let mut time_to_full_minutes: Option<u32> = None;
+        let mut power_watts: f32 = 0.0;
+        let estimate_short: String;
+        let estimate_detail: String;
+        let estimate_source: String;
+
+        if !is_charging {
+            if (1000..=180_000).contains(&live.discharge_rate_mw) && remaining_mwh > 0 {
+                let smooth_mw = if live.ema_discharge_mw >= 1000.0 {
+                    live.ema_discharge_mw
+                } else {
+                    live.discharge_rate_mw as f64
+                };
+                power_watts = (live.discharge_rate_mw as f32) / 1000.0;
+                let mut mins = ((remaining_mwh as f64 / smooth_mw) * 60.0)
+                    .round()
+                    .clamp(1.0, 2400.0) as u32;
+                if let Some(k_secs) = kernel_life_secs {
+                    let k_mins = (k_secs / 60).clamp(1, 2400);
+                    mins = ((mins as f64 * 0.7) + (k_mins as f64 * 0.3)).round() as u32;
+                }
+                remaining_minutes = Some(mins);
+                let hm = format_battery_duration_hm(mins);
+                estimate_short = hm.clone();
+                estimate_detail = format!("{hm} remaining ({power_watts:.1}W live draw)");
+                estimate_source = "live_sensor".into();
+            } else if let Some(k_secs) = kernel_life_secs {
+                let mins = (k_secs / 60).clamp(1, 2400);
+                remaining_minutes = Some(mins);
+                let hm = format_battery_duration_hm(mins);
+                estimate_short = hm.clone();
+                estimate_detail = format!("{hm} remaining");
+                estimate_source = "os_kernel".into();
+            } else {
+                let hm = format_battery_duration_hm(health_scaled_remaining);
+                estimate_short = format!("~{hm}");
+                estimate_detail = format!(
+                    "~{hm} remaining ({:.1}% battery health)",
+                    health_percent
+                );
+                estimate_source = "health_rated".into();
+            }
+        } else {
+            let on_batt_hm = format_battery_duration_hm(health_scaled_remaining);
+            if (1000..=250_000).contains(&live.charge_rate_mw)
+                && full_mwh > remaining_mwh
+                && pct < 99
+            {
+                power_watts = (live.charge_rate_mw as f32) / 1000.0;
+                let deficit_mwh = (full_mwh - remaining_mwh) as f64;
+                let ttf = ((deficit_mwh / live.charge_rate_mw as f64) * 60.0)
+                    .round()
+                    .clamp(1.0, 720.0) as u32;
+                time_to_full_minutes = Some(ttf);
+                let ttf_hm = format_battery_duration_hm(ttf);
+                estimate_short = format!("{ttf_hm} to full");
+                estimate_detail = format!(
+                    "{ttf_hm} until full ({power_watts:.1}W) · ~{on_batt_hm} on battery"
+                );
+                estimate_source = "charging".into();
+            } else {
+                estimate_short = format!("~{on_batt_hm}");
+                estimate_detail = format!(
+                    "Plugged in · ~{on_batt_hm} est. on battery ({:.1}% health)",
+                    health_percent
+                );
+                estimate_source = "health_rated".into();
+            }
+        }
+
+        BatteryTelemetry {
+            percent: pct,
+            is_charging,
+            has_battery: true,
+            health_percent: (health_percent * 10.0).round() / 10.0,
+            design_capacity_mwh: design_mwh,
+            full_charge_capacity_mwh: full_mwh,
+            remaining_capacity_mwh: remaining_mwh,
+            cycle_count: static_rep.cycle_count,
+            power_watts: (power_watts * 10.0).round() / 10.0,
+            full_charge_minutes,
+            remaining_minutes,
+            time_to_full_minutes,
+            estimate_short,
+            estimate_detail,
+            estimate_source,
+        }
+    }
+
+    pub fn get_battery_info() -> (u8, bool) {
+        let bt = get_battery_telemetry();
+        (bt.percent, bt.is_charging)
     }
 
     pub fn get_nvidia_gpu_stats() -> Option<GpuTelemetry> {
@@ -5042,10 +5534,11 @@ $fam = if ($cs -and $cs.SystemFamily) { $cs.SystemFamily } elseif ($bios) { $bio
 #[cfg(not(target_os = "windows"))]
 mod platform {
     use super::{
-        build_device_names, clean_cpu_names, pick_primary_gpu, seed_hardware_profile,
-        ActiveAppTarget, ForegroundSurface, GpuTelemetry, HardwareProfile, InstalledApp,
-        NowPlayingMedia, RunningWindow, StoreActionResult, StoreApp, UpdateCheckResult,
-        WifiActionResult, WifiNetwork, WifiStatus, WindowTrackSnapshot, WindowsNotification,
+        build_device_names, clean_cpu_names, format_battery_duration_hm, pick_primary_gpu,
+        seed_hardware_profile, ActiveAppTarget, BatteryTelemetry, ForegroundSurface, GpuTelemetry,
+        HardwareProfile, InstalledApp, NowPlayingMedia, RunningWindow, StoreActionResult,
+        StoreApp, UpdateCheckResult, WifiActionResult, WifiNetwork, WifiStatus,
+        WindowTrackSnapshot, WindowsNotification,
     };
     use std::collections::HashSet;
     use std::path::Path;
@@ -5231,7 +5724,16 @@ mod platform {
         Vec::new()
     }
 
-    pub fn get_battery_info() -> (u8, bool) {
+    pub fn prewarm_battery_telemetry() {}
+
+    pub fn get_battery_telemetry() -> BatteryTelemetry {
+        let read_u64 = |p: &Path, name: &str| -> u64 {
+            std::fs::read_to_string(p.join(name))
+                .ok()
+                .and_then(|s| s.trim().parse::<u64>().ok())
+                .unwrap_or(0)
+        };
+
         if let Ok(entries) = std::fs::read_dir("/sys/class/power_supply") {
             for entry in entries.flatten() {
                 let p = entry.path();
@@ -5239,22 +5741,149 @@ mod platform {
                     .unwrap_or_default()
                     .trim()
                     .to_lowercase();
-                if kind == "battery" {
-                    let cap = std::fs::read_to_string(p.join("capacity"))
-                        .ok()
-                        .and_then(|s| s.trim().parse::<u8>().ok())
-                        .unwrap_or(100)
-                        .min(100);
-                    let status = std::fs::read_to_string(p.join("status"))
-                        .unwrap_or_default()
-                        .trim()
-                        .to_lowercase();
-                    let charging = status == "charging" || status == "full";
-                    return (cap, charging);
+                if kind != "battery" {
+                    continue;
                 }
+                let pct = (read_u64(&p, "capacity").min(100)) as u8;
+                let status = std::fs::read_to_string(p.join("status"))
+                    .unwrap_or_default()
+                    .trim()
+                    .to_lowercase();
+                let is_charging = status == "charging" || status == "full";
+                let cycle_count = read_u64(&p, "cycle_count") as u32;
+
+                let voltage_uv = read_u64(&p, "voltage_now");
+                let mut design_mwh = (read_u64(&p, "energy_full_design") / 1000) as u32;
+                let mut full_mwh = (read_u64(&p, "energy_full") / 1000) as u32;
+                let mut rem_mwh = (read_u64(&p, "energy_now") / 1000) as u32;
+                if full_mwh == 0 && voltage_uv > 0 {
+                    let cf_d = read_u64(&p, "charge_full_design");
+                    let cf = read_u64(&p, "charge_full");
+                    let cn = read_u64(&p, "charge_now");
+                    design_mwh = ((cf_d.saturating_mul(voltage_uv)) / 1_000_000_000) as u32;
+                    full_mwh = ((cf.saturating_mul(voltage_uv)) / 1_000_000_000) as u32;
+                    rem_mwh = ((cn.saturating_mul(voltage_uv)) / 1_000_000_000) as u32;
+                }
+
+                let mut power_mw = (read_u64(&p, "power_now") / 1000) as u32;
+                if power_mw == 0 && voltage_uv > 0 {
+                    let cur_ua = read_u64(&p, "current_now");
+                    power_mw = ((cur_ua.saturating_mul(voltage_uv)) / 1_000_000_000) as u32;
+                }
+
+                let health_percent = if design_mwh > 0 && full_mwh > 0 {
+                    ((full_mwh as f32 / design_mwh as f32) * 100.0).clamp(1.0, 100.0)
+                } else {
+                    100.0
+                };
+
+                let full_wh = if full_mwh > 0 {
+                    full_mwh as f32 / 1000.0
+                } else {
+                    55.0
+                };
+                let full_charge_minutes = ((full_wh / 5.5) * 60.0)
+                    .round()
+                    .clamp(60.0, 1440.0) as u32;
+                let charge_ratio = if full_mwh > 0 && rem_mwh > 0 {
+                    (rem_mwh as f64 / full_mwh as f64).clamp(0.01, 1.0)
+                } else {
+                    (pct as f64 / 100.0).clamp(0.01, 1.0)
+                };
+                let health_mins = ((full_charge_minutes as f64) * charge_ratio)
+                    .round()
+                    .clamp(1.0, 2400.0) as u32;
+
+                let power_watts = (power_mw as f32) / 1000.0;
+                let (
+                    remaining_minutes,
+                    time_to_full_minutes,
+                    estimate_short,
+                    estimate_detail,
+                    estimate_source,
+                ) = if !is_charging && power_mw >= 500 && rem_mwh > 0 {
+                    let mins = ((rem_mwh as f64 / power_mw as f64) * 60.0)
+                        .round()
+                        .clamp(1.0, 2400.0) as u32;
+                    let hm = format_battery_duration_hm(mins);
+                    (
+                        Some(mins),
+                        None,
+                        hm.clone(),
+                        format!("{hm} remaining ({power_watts:.1}W live draw)"),
+                        "live_sensor".into(),
+                    )
+                } else if is_charging && power_mw >= 500 && full_mwh > rem_mwh && pct < 99 {
+                    let ttf = (((full_mwh - rem_mwh) as f64 / power_mw as f64) * 60.0)
+                        .round()
+                        .clamp(1.0, 720.0) as u32;
+                    let ttf_hm = format_battery_duration_hm(ttf);
+                    let on_batt_hm = format_battery_duration_hm(health_mins);
+                    (
+                        Some(health_mins),
+                        Some(ttf),
+                        format!("{ttf_hm} to full"),
+                        format!(
+                            "{ttf_hm} until full ({power_watts:.1}W) · ~{on_batt_hm} on battery"
+                        ),
+                        "charging".into(),
+                    )
+                } else {
+                    let hm = format_battery_duration_hm(health_mins);
+                    (
+                        Some(health_mins),
+                        None,
+                        format!("~{hm}"),
+                        if is_charging {
+                            format!(
+                                "Plugged in · ~{hm} est. on battery ({health_percent:.1}% health)"
+                            )
+                        } else {
+                            format!("~{hm} remaining ({health_percent:.1}% health)")
+                        },
+                        "health_rated".into(),
+                    )
+                };
+
+                return BatteryTelemetry {
+                    percent: pct,
+                    is_charging,
+                    has_battery: true,
+                    health_percent: (health_percent * 10.0).round() / 10.0,
+                    design_capacity_mwh: design_mwh,
+                    full_charge_capacity_mwh: full_mwh,
+                    remaining_capacity_mwh: rem_mwh,
+                    cycle_count,
+                    power_watts: (power_watts * 10.0).round() / 10.0,
+                    full_charge_minutes,
+                    remaining_minutes,
+                    time_to_full_minutes,
+                    estimate_short,
+                    estimate_detail,
+                    estimate_source,
+                };
             }
         }
-        (100, true)
+
+        let full_charge_minutes = 720;
+        let hm = format_battery_duration_hm(full_charge_minutes);
+        BatteryTelemetry {
+            percent: 100,
+            is_charging: true,
+            has_battery: true,
+            health_percent: 100.0,
+            full_charge_minutes,
+            remaining_minutes: Some(full_charge_minutes),
+            estimate_short: format!("~{hm}"),
+            estimate_detail: format!("ChromeOS Battery · ~{hm} est."),
+            estimate_source: "health_rated".into(),
+            ..Default::default()
+        }
+    }
+
+    pub fn get_battery_info() -> (u8, bool) {
+        let bt = get_battery_telemetry();
+        (bt.percent, bt.is_charging)
     }
 
     pub fn get_nvidia_gpu_stats() -> Option<GpuTelemetry> {
