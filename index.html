@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#0b1322" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <title>mymacOS</title>
+    <script type="module" crossorigin src="./assets/index-C5QO6rcX.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-CADJ11LO.css">
+  </head>
+  <body class="bg-transparent overflow-hidden select-none">
+    <div id="root"></div>
+    <script>
+      if ('serviceWorker' in navigator && !('__TAURI_INTERNALS__' in window)) {
+        window.addEventListener('load', () => {
+          navigator.serviceWorker.register('./sw.js').catch(() => {});
+        });
+      }
+    </script>
+  </body>
+</html>

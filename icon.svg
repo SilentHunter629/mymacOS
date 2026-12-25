@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0f172a"/>
+      <stop offset="50%" stop-color="#1e3a5f"/>
+      <stop offset="100%" stop-color="#0b1322"/>
+    </linearGradient>
+    <linearGradient id="prism" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="52%" stop-color="#bae6fd"/>
+      <stop offset="100%" stop-color="#818cf8"/>
+    </linearGradient>
+    <linearGradient id="leaf" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#5eead4"/>
+      <stop offset="100%" stop-color="#38bdf8"/>
+    </linearGradient>
+  </defs>
+  <rect width="256" height="256" rx="56" fill="url(#bg)"/>
+  <rect x="8" y="8" width="240" height="240" rx="50" fill="none" stroke="rgba(255,255,255,0.18)" stroke-width="2"/>
+  <path d="M132 54 C146 38 168 38 176 44 C172 62 156 76 138 78 C132 72 128 62 132 54 Z" fill="url(#leaf)"/>
+  <path d="M128 84 C102 84 82 104 82 134 C82 172 102 204 128 204 C154 204 174 172 174 134 C174 104 154 84 128 84 Z" fill="url(#prism)"/>
+  <path d="M128 84 C146 98 158 122 158 148 C158 174 146 194 128 204 C154 204 174 172 174 134 C174 104 154 84 128 84 Z" fill="#6366f1" opacity="0.45"/>
+</svg>

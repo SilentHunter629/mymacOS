@@ -1,0 +1,27 @@
+{
+  "name": "mymacOS — Liquid Glass Desktop",
+  "short_name": "mymacOS",
+  "description": "Liquid Glass macOS-inspired desktop workspace optimized for Windows 11 and ChromeOS",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "display_override": ["window-controls-overlay", "standalone", "fullscreen"],
+  "orientation": "landscape",
+  "background_color": "#0b1322",
+  "theme_color": "#0b1322",
+  "categories": ["productivity", "utilities"],
+  "icons": [
+    {
+      "src": "./icon-256.png",
+      "sizes": "256x256",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}
