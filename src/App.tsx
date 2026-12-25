@@ -18,7 +18,12 @@ import { SettingsApp } from './components/SettingsApp';
 import { WidgetsBoard } from './components/WidgetsBoard';
 import { NotificationCenter } from './components/NotificationCenter';
 import { SplashScreen } from './components/SplashScreen';
-import { getShellConfig, isTauriRuntime } from './lib/tauriBridge';
+import {
+  getShellConfig,
+  isAndroidNativeRuntime,
+  isTauriRuntime,
+  toggleAndroidFullscreen,
+} from './lib/tauriBridge';
 import { applyLiquidGlassVars } from './lib/liquidGlassTheme';
 
 export const App: React.FC = () => {
@@ -90,11 +95,21 @@ export const App: React.FC = () => {
         setShowMessages((prev) => !prev);
       } else if (e.altKey && e.code === 'KeyF') {
         e.preventDefault();
-        if (document.fullscreenElement) {
+        if (isAndroidNativeRuntime()) {
+          toggleAndroidFullscreen();
+        } else if (document.fullscreenElement) {
           document.exitFullscreen().catch(() => {});
         } else {
           document.documentElement.requestFullscreen?.().catch(() => {});
         }
+      } else if (e.key === 'Escape') {
+        setShowSpotlight(false);
+        setShowCC(false);
+        setShowNC(false);
+        setShowWifi(false);
+        setShowAppFan(false);
+        setShowMessages(false);
+        setShowSettings(false);
       }
     };
     window.addEventListener('keydown', onKey);

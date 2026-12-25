@@ -1,0 +1,69 @@
+name: Build mymacOS Android Googlebook APK
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-android:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Setup JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install frontend dependencies & build Vite dist
+        run: |
+          npm ci
+          npm run build
+
+      - name: Bundle Vite dist into Android assets
+        run: |
+          rm -rf android/app/src/main/assets
+          mkdir -p android/app/src/main/assets
+          cp -r dist/. android/app/src/main/assets/
+
+      - name: Build universal Android Googlebook APK (Intel x86_64 + Snapdragon arm64-v8a)
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+
+      - name: Prepare universal APK artifact and verify ABI independence
+        run: |
+          APK_SRC="android/app/build/outputs/apk/debug/app-debug.apk"
+          cp "$APK_SRC" mymacOS-Android-Googlebook.apk
+          ls -lh mymacOS-Android-Googlebook.apk
+          if unzip -l mymacOS-Android-Googlebook.apk | grep -E 'lib/[^/]+/.*\.so$'; then
+            echo "WARNING: Native .so libraries detected — verify both x86_64 and arm64-v8a are present!"
+          else
+            echo "Verified: Pure universal ABI-independent APK (native on Intel x86_64 & Snapdragon arm64-v8a)."
+          fi
+
+      - name: Upload Android Googlebook APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: mymacOS-Android-Googlebook
+          path: mymacOS-Android-Googlebook.apk
+          if-no-files-found: error

@@ -112,8 +112,77 @@ export interface ShellConfig {
   genie_style?: 'genie' | 'scale';
 }
 
+export interface MyMacOSAndroidBridge {
+  getPlatformInfo(): string;
+  getSystemTelemetry(): string;
+  scanStartMenuApps(): string;
+  launchTarget(target: string): boolean;
+  openBrowser(browser: string, url: string): boolean;
+  runSystemAction(action: string): boolean;
+  setSystemVolume(percent: number): void;
+  setSystemBrightness(percent: number): void;
+  isNotificationAccessGranted(): boolean;
+  requestNotificationAccess(): boolean;
+  getNotifications(): string;
+  getNowPlayingMedia(): string;
+  mediaControl(action: string): boolean;
+  toggleFullscreen(): boolean;
+  setImmersiveMode(enabled: boolean): void;
+  quitApp(): void;
+}
+
+declare global {
+  interface Window {
+    __MYMACOS_ANDROID__?: MyMacOSAndroidBridge;
+  }
+}
+
 export function isTauriRuntime(): boolean {
   return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
+}
+
+export function getAndroidBridge(): MyMacOSAndroidBridge | null {
+  if (typeof window === 'undefined') return null;
+  return window.__MYMACOS_ANDROID__ ?? null;
+}
+
+export function isAndroidNativeRuntime(): boolean {
+  return getAndroidBridge() !== null;
+}
+
+export function isAndroidBrowser(): boolean {
+  if (isAndroidNativeRuntime()) return true;
+  return typeof navigator !== 'undefined' && /\bAndroid\b/i.test(navigator.userAgent);
+}
+
+export function toggleAndroidFullscreen(): boolean {
+  const bridge = getAndroidBridge();
+  if (!bridge) return false;
+  try {
+    return Boolean(bridge.toggleFullscreen());
+  } catch {
+    return false;
+  }
+}
+
+export function isAndroidNotificationAccessGranted(): boolean {
+  const bridge = getAndroidBridge();
+  if (!bridge) return false;
+  try {
+    return Boolean(bridge.isNotificationAccessGranted());
+  } catch {
+    return false;
+  }
+}
+
+export function requestAndroidNotificationAccess(): void {
+  const bridge = getAndroidBridge();
+  if (!bridge) return;
+  try {
+    bridge.requestNotificationAccess();
+  } catch {
+    // ignore
+  }
 }
 
 const MOCK_TELEMETRY: SystemTelemetry = {
@@ -252,6 +321,7 @@ const WEB_SHELL_CONFIG_KEY = 'mymacos.web.shell.config.v1';
 
 interface WebHardwareSnapshot {
   isChromeOS: boolean;
+  isAndroid: boolean;
   osVersion: string;
   deviceName: string;
   deviceShortName: string;
@@ -264,6 +334,7 @@ interface WebHardwareSnapshot {
 }
 
 let cachedWebHardware: WebHardwareSnapshot | null = null;
+let cachedWebGlGpu: { name: string; short: string } | null | undefined = undefined;
 let liveWebBattery: {
   level: number;
   charging: boolean;
@@ -271,6 +342,39 @@ let liveWebBattery: {
   chargingTime: number;
 } | null = null;
 let batteryInitStarted = false;
+
+function detectWebGlGpu(): { name: string; short: string } | null {
+  if (cachedWebGlGpu !== undefined) return cachedWebGlGpu;
+  try {
+    const canvas = document.createElement('canvas');
+    const gl =
+      (canvas.getContext('webgl2') ||
+        canvas.getContext('webgl')) as WebGLRenderingContext | null;
+    if (gl) {
+      const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+      if (dbg) {
+        const raw = String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || '').trim();
+        if (raw) {
+          const cleaned = raw
+            .replace(/^ANGLE\s*\(([^,]+,\s*)?/i, '')
+            .replace(/\s*Direct3D.*|\s*OpenGL.*|\s*Vulkan.*|\)\s*$/gi, '')
+            .trim();
+          if (cleaned) {
+            cachedWebGlGpu = {
+              name: cleaned,
+              short: cleaned.length > 22 ? cleaned.slice(0, 22).trim() : cleaned,
+            };
+            return cachedWebGlGpu;
+          }
+        }
+      }
+    }
+  } catch {
+    // WebGL unavailable
+  }
+  cachedWebGlGpu = null;
+  return null;
+}
 
 function formatMinutesHm(totalMinutes: number): string {
   const mins = Math.max(1, Math.round(totalMinutes));
@@ -319,6 +423,7 @@ function detectWebHardware(): WebHardwareSnapshot {
   if (cachedWebHardware) return cachedWebHardware;
   const ua = typeof navigator !== 'undefined' ? navigator.userAgent : '';
   const isChromeOS = /\bCrOS\b/i.test(ua);
+  const isAndroid = isAndroidNativeRuntime() || /\bAndroid\b/i.test(ua);
   const cores =
     typeof navigator !== 'undefined' && navigator.hardwareConcurrency
       ? navigator.hardwareConcurrency
@@ -327,38 +432,49 @@ function detectWebHardware(): WebHardwareSnapshot {
     typeof navigator !== 'undefined'
       ? (navigator as Navigator & { deviceMemory?: number }).deviceMemory
       : undefined;
-  const ramTotalGb = navMem && navMem > 0 ? navMem : isChromeOS ? 16 : 32;
+  const ramTotalGb = navMem && navMem > 0 ? navMem : isChromeOS ? 16 : isAndroid ? 12 : 32;
 
-  let gpuName = isChromeOS ? 'ChromeOS Accelerated GPU' : MOCK_TELEMETRY.gpu_name;
-  let gpuShort = isChromeOS ? 'ChromeOS GPU' : MOCK_TELEMETRY.gpu_short || 'GPU';
-  try {
-    const canvas = document.createElement('canvas');
-    const gl =
-      (canvas.getContext('webgl2') ||
-        canvas.getContext('webgl')) as WebGLRenderingContext | null;
-    if (gl) {
-      const dbg = gl.getExtension('WEBGL_debug_renderer_info');
-      if (dbg) {
-        const raw = String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || '').trim();
-        if (raw) {
-          const cleaned = raw
-            .replace(/^ANGLE\s*\(([^,]+,\s*)?/i, '')
-            .replace(/\s*Direct3D.*|\s*OpenGL.*|\s*Vulkan.*|\)\s*$/gi, '')
-            .trim();
-          if (cleaned) {
-            gpuName = cleaned;
-            gpuShort = cleaned.length > 22 ? cleaned.slice(0, 22).trim() : cleaned;
-          }
-        }
-      }
-    }
-  } catch {
-    // WebGL unavailable
+  const glGpu = detectWebGlGpu();
+  const gpuName =
+    glGpu?.name ||
+    (isAndroid
+      ? 'Android Accelerated GPU'
+      : isChromeOS
+        ? 'ChromeOS Accelerated GPU'
+        : MOCK_TELEMETRY.gpu_name);
+  const gpuShort =
+    glGpu?.short ||
+    (isAndroid
+      ? 'Android GPU'
+      : isChromeOS
+        ? 'ChromeOS GPU'
+        : MOCK_TELEMETRY.gpu_short || 'GPU');
+
+  if (isAndroid) {
+    const androidVerMatch = ua.match(/Android\s+([0-9.]+)/i);
+    const androidVer = androidVerMatch ? `Android ${androidVerMatch[1]}` : 'Android OS';
+    const isX86 = /x86_64|x64|intel/i.test(ua);
+    const archLabel = isX86 ? 'x86_64' : 'ARM64';
+    cachedWebHardware = {
+      isChromeOS: false,
+      isAndroid: true,
+      osVersion: `${androidVer} (${archLabel})`,
+      deviceName: 'Googlebook (Android Desktop)',
+      deviceShortName: 'Googlebook',
+      systemName: 'Googlebook',
+      cpuBrand: `${cores}-Core ${archLabel} Android Processor`,
+      cpuShort: `${archLabel} · ${cores}-Core`,
+      gpuName,
+      gpuShort,
+      ramTotalGb,
+    };
+    return cachedWebHardware;
   }
 
   cachedWebHardware = isChromeOS
     ? {
         isChromeOS: true,
+        isAndroid: false,
         osVersion: 'ChromeOS',
         deviceName: 'Google Chromebook (ChromeOS)',
         deviceShortName: 'Chromebook',
@@ -371,6 +487,7 @@ function detectWebHardware(): WebHardwareSnapshot {
       }
     : {
         isChromeOS: false,
+        isAndroid: false,
         osVersion: MOCK_TELEMETRY.os_version,
         deviceName: MOCK_TELEMETRY.device_name || 'Windows 11 Workstation Pro',
         deviceShortName: MOCK_TELEMETRY.device_short_name || 'Workstation Pro',
@@ -392,6 +509,30 @@ function isStaticDemoCapture(): boolean {
 }
 
 export async function getSystemTelemetry(): Promise<SystemTelemetry> {
+  const android = getAndroidBridge();
+  if (android) {
+    try {
+      const parsed = JSON.parse(android.getSystemTelemetry()) as Partial<SystemTelemetry>;
+      const glGpu = detectWebGlGpu();
+      const gpuName =
+        (parsed.gpu_name && parsed.gpu_name.trim()) || glGpu?.name || 'Android Accelerated GPU';
+      const gpuShort =
+        (parsed.gpu_short && parsed.gpu_short.trim()) || glGpu?.short || 'Android GPU';
+      return {
+        ...MOCK_TELEMETRY,
+        ...parsed,
+        gpu_name: gpuName,
+        gpu_short: gpuShort,
+        gpu_temp_c: parsed.gpu_temp_c ?? 0,
+        gpu_vram_used_mb: parsed.gpu_vram_used_mb ?? 0,
+        gpu_vram_total_mb: parsed.gpu_vram_total_mb ?? 0,
+        disks: Array.isArray(parsed.disks) ? parsed.disks : [],
+      };
+    } catch {
+      // Fall through to Android web hardware snapshot if native JSON fails
+    }
+  }
+
   if (!isTauriRuntime()) {
     if (isStaticDemoCapture()) return MOCK_TELEMETRY;
     initWebBatteryMonitor();
@@ -399,7 +540,7 @@ export async function getSystemTelemetry(): Promise<SystemTelemetry> {
     const online = typeof navigator !== 'undefined' ? navigator.onLine : true;
     const battPct = liveWebBattery ? liveWebBattery.level : MOCK_TELEMETRY.battery_percent;
     const isCharging = liveWebBattery ? liveWebBattery.charging : MOCK_TELEMETRY.is_charging;
-    const fullChargeMins = hw.isChromeOS ? 900 : 600; // 15h Chromebook baseline
+    const fullChargeMins = hw.isChromeOS ? 900 : hw.isAndroid ? 720 : 600;
     const scaledMins = Math.max(1, Math.round((fullChargeMins * battPct) / 100));
     let estShort = `~${formatMinutesHm(scaledMins)}`;
     let estDetail = isCharging
@@ -418,7 +559,7 @@ export async function getSystemTelemetry(): Promise<SystemTelemetry> {
         remMins = Math.round(liveWebBattery.dischargingTime / 60);
         const hm = formatMinutesHm(remMins);
         estShort = hm;
-        estDetail = `${hm} remaining (live ChromeOS estimate)`;
+        estDetail = `${hm} remaining (live ${hw.isAndroid ? 'Android' : 'ChromeOS'} estimate)`;
         estSource = 'os_kernel';
       } else if (
         isCharging &&
@@ -440,7 +581,9 @@ export async function getSystemTelemetry(): Promise<SystemTelemetry> {
       cpu_short: hw.cpuShort,
       gpu_name: hw.gpuName,
       gpu_short: hw.gpuShort,
-      gpu_temp_c: hw.isChromeOS ? 0 : MOCK_TELEMETRY.gpu_temp_c,
+      gpu_temp_c: hw.isChromeOS || hw.isAndroid ? 0 : MOCK_TELEMETRY.gpu_temp_c,
+      gpu_vram_used_mb: hw.isAndroid ? 0 : MOCK_TELEMETRY.gpu_vram_used_mb,
+      gpu_vram_total_mb: hw.isAndroid ? 0 : MOCK_TELEMETRY.gpu_vram_total_mb,
       ram_total_gb: hw.ramTotalGb,
       ram_used_gb: Number((hw.ramTotalGb * 0.36).toFixed(1)),
       os_version: hw.osVersion,
@@ -456,13 +599,32 @@ export async function getSystemTelemetry(): Promise<SystemTelemetry> {
       battery_estimate_detail: estDetail,
       battery_estimate_source: estSource,
       wifi_connected: online,
-      wifi_name: online ? (hw.isChromeOS ? 'ChromeOS Wi-Fi' : 'Home-WiFi-6E') : 'Offline',
+      wifi_name: online
+        ? hw.isAndroid
+          ? 'Android Wi-Fi'
+          : hw.isChromeOS
+            ? 'ChromeOS Wi-Fi'
+            : 'Home-WiFi-6E'
+        : 'Offline',
+      disks: hw.isAndroid
+        ? [{ name: 'Internal Storage', mount_point: '/', used_gb: 64, total_gb: 256 }]
+        : MOCK_TELEMETRY.disks,
     };
   }
   return invoke<SystemTelemetry>('get_system_telemetry');
 }
 
 export async function getSystemName(): Promise<string> {
+  const android = getAndroidBridge();
+  if (android) {
+    try {
+      const info = JSON.parse(android.getPlatformInfo()) as { model?: string; manufacturer?: string };
+      if (info.model && info.model.trim()) return info.model.trim();
+      if (info.manufacturer && info.manufacturer.trim()) return info.manufacturer.trim();
+    } catch {
+      // fall through
+    }
+  }
   if (!isTauriRuntime()) {
     if (isStaticDemoCapture()) return MOCK_TELEMETRY.system_name || 'Workstation-Pro';
     return detectWebHardware().systemName;
@@ -481,6 +643,7 @@ export async function replaySplash(): Promise<void> {
 }
 
 export async function listOpenWindows(): Promise<RunningWindow[]> {
+  if (isAndroidNativeRuntime() || isAndroidBrowser()) return [];
   if (!isTauriRuntime()) return MOCK_WINDOWS;
   return invoke<RunningWindow[]>('list_open_windows');
 }
@@ -660,6 +823,39 @@ export async function openWifiMenu(x?: number): Promise<void> {
 }
 
 export async function wifiScanNetworks(): Promise<WifiStatus> {
+  const android = getAndroidBridge();
+  if (android) {
+    try {
+      const t = JSON.parse(android.getSystemTelemetry()) as Partial<SystemTelemetry>;
+      const connected = Boolean(t.wifi_connected);
+      const ssid = (t.wifi_name || (connected ? 'Android Wi-Fi' : '')).trim();
+      return {
+        interface_name: 'Wi-Fi',
+        connected,
+        current_ssid: connected ? ssid : '',
+        signal_percent: connected ? 92 : 0,
+        band: connected ? 'Android' : '',
+        auto_connect: true,
+        networks: connected
+          ? [
+              {
+                ssid: ssid || 'Android Wi-Fi',
+                signal_percent: 92,
+                auth: 'Android Managed',
+                encryption: 'WPA2/WPA3',
+                secured: true,
+                connected: true,
+                saved: true,
+                auto_connect: true,
+                band: 'Active',
+              },
+            ]
+          : [],
+      };
+    } catch {
+      // fall through
+    }
+  }
   if (!isTauriRuntime()) {
     return {
       ...mockWifiStatus,
@@ -675,6 +871,11 @@ export async function wifiConnectNetwork(
   auth: string | null,
   autoConnect: boolean
 ): Promise<WifiActionResult> {
+  const android = getAndroidBridge();
+  if (android) {
+    android.runSystemAction('wifi_settings');
+    return { ok: true, message: 'Opened Android Internet Connectivity panel.' };
+  }
   if (!isTauriRuntime()) {
     const clean = ssid.trim();
     if (!clean) return { ok: false, message: 'Network name cannot be empty.' };
@@ -716,6 +917,11 @@ export async function wifiConnectNetwork(
 }
 
 export async function wifiDisconnectNetwork(): Promise<WifiActionResult> {
+  const android = getAndroidBridge();
+  if (android) {
+    android.runSystemAction('wifi_settings');
+    return { ok: true, message: 'Opened Android Internet Connectivity panel.' };
+  }
   if (!isTauriRuntime()) {
     mockWifiStatus = {
       ...mockWifiStatus,
@@ -732,6 +938,11 @@ export async function wifiDisconnectNetwork(): Promise<WifiActionResult> {
 }
 
 export async function wifiForgetNetwork(ssid: string): Promise<WifiActionResult> {
+  const android = getAndroidBridge();
+  if (android) {
+    android.runSystemAction('wifi_settings');
+    return { ok: true, message: 'Manage saved networks in Android Wi-Fi settings.' };
+  }
   if (!isTauriRuntime()) {
     const wasCurrent = mockWifiStatus.current_ssid === ssid;
     mockWifiStatus = {
@@ -751,6 +962,11 @@ export async function wifiSetAutoConnect(
   ssid: string,
   autoConnect: boolean
 ): Promise<WifiActionResult> {
+  const android = getAndroidBridge();
+  if (android) {
+    android.runSystemAction('wifi_settings');
+    return { ok: true, message: 'Opened Android Wi-Fi settings.' };
+  }
   if (!isTauriRuntime()) {
     mockWifiStatus = {
       ...mockWifiStatus,
@@ -776,21 +992,67 @@ export async function setDockMenuOpen(open: boolean): Promise<void> {
 }
 
 export async function launchApp(target: string): Promise<void> {
+  const android = getAndroidBridge();
+  if (android) {
+    try {
+      android.launchTarget(target);
+    } catch {
+      // ignore
+    }
+    return;
+  }
   if (!isTauriRuntime()) return;
   return invoke('launch_app', { target });
 }
 
 export async function listInstalledApps(): Promise<InstalledApp[]> {
+  const android = getAndroidBridge();
+  if (android) {
+    try {
+      const parsed = JSON.parse(android.scanStartMenuApps()) as InstalledApp[];
+      if (Array.isArray(parsed)) return parsed;
+    } catch {
+      // fall through
+    }
+    return [];
+  }
   if (!isTauriRuntime()) return MOCK_APPS;
   return invoke<InstalledApp[]>('list_installed_apps');
 }
 
 export async function getNowPlayingMedia(): Promise<NowPlayingMedia> {
+  const android = getAndroidBridge();
+  if (android) {
+    try {
+      return JSON.parse(android.getNowPlayingMedia()) as NowPlayingMedia;
+    } catch {
+      return {
+        has_session: false,
+        title: '',
+        artist: '',
+        album: '',
+        source_app: '',
+        source_id: '',
+        source_accent: '#0a84ff',
+        is_playing: false,
+        thumbnail_data_url: null,
+      };
+    }
+  }
   if (!isTauriRuntime()) return { ...MOCK_MEDIA_STATE };
   return invoke<NowPlayingMedia>('get_now_playing_media');
 }
 
 export async function mediaControl(action: 'previous' | 'play_pause' | 'next'): Promise<void> {
+  const android = getAndroidBridge();
+  if (android) {
+    try {
+      android.mediaControl(action);
+    } catch {
+      // ignore
+    }
+    return;
+  }
   if (!isTauriRuntime()) {
     if (action === 'play_pause') {
       MOCK_MEDIA_STATE = { ...MOCK_MEDIA_STATE, is_playing: !MOCK_MEDIA_STATE.is_playing };
@@ -801,11 +1063,29 @@ export async function mediaControl(action: 'previous' | 'play_pause' | 'next'): 
 }
 
 export async function setSystemVolume(percent: number): Promise<void> {
+  const android = getAndroidBridge();
+  if (android) {
+    try {
+      android.setSystemVolume(Math.round(percent));
+    } catch {
+      // ignore
+    }
+    return;
+  }
   if (!isTauriRuntime()) return;
   return invoke('set_system_volume', { percent });
 }
 
 export async function setSystemBrightness(percent: number): Promise<void> {
+  const android = getAndroidBridge();
+  if (android) {
+    try {
+      android.setSystemBrightness(Math.round(percent));
+    } catch {
+      // ignore
+    }
+    return;
+  }
   if (!isTauriRuntime()) return;
   return invoke('set_system_brightness', { percent });
 }
@@ -904,6 +1184,15 @@ export async function openMessageChannel(
   url: string,
   title: string
 ): Promise<void> {
+  const android = getAndroidBridge();
+  if (android) {
+    try {
+      android.launchTarget(url);
+    } catch {
+      // ignore
+    }
+    return;
+  }
   if (!isTauriRuntime()) {
     window.open(url, '_blank', 'noopener,noreferrer');
     return;
@@ -942,6 +1231,15 @@ export async function openBrowser(
   browser?: DefaultBrowser,
   url?: string
 ): Promise<void> {
+  const android = getAndroidBridge();
+  if (android) {
+    try {
+      android.openBrowser(browser ?? 'chrome', url || 'https://www.google.com');
+    } catch {
+      // ignore
+    }
+    return;
+  }
   if (!isTauriRuntime()) {
     window.open(url || 'https://www.google.com', '_blank', 'noopener,noreferrer');
     return;
@@ -950,6 +1248,15 @@ export async function openBrowser(
 }
 
 export async function storeOpenMicrosoftPage(productId?: string): Promise<void> {
+  const android = getAndroidBridge();
+  if (android) {
+    try {
+      android.runSystemAction('play_store');
+    } catch {
+      // ignore
+    }
+    return;
+  }
   if (!isTauriRuntime()) return;
   return invoke('store_open_ms_page', { productId: productId ?? null });
 }
@@ -968,6 +1275,19 @@ export interface WindowsNotification {
 }
 
 export async function listWindowsNotifications(): Promise<WindowsNotification[]> {
+  const android = getAndroidBridge();
+  if (android) {
+    try {
+      const parsed = JSON.parse(android.getNotifications()) as WindowsNotification[];
+      if (Array.isArray(parsed)) return parsed;
+    } catch {
+      // ignore
+    }
+    return [];
+  }
+  if (isAndroidBrowser() && !isStaticDemoCapture()) {
+    return [];
+  }
   if (!isTauriRuntime()) {
     const nowSec = Math.floor(Date.now() / 1000);
     return [
@@ -1016,16 +1336,43 @@ export async function previewMessageBanner(): Promise<void> {
 }
 
 export async function runSystemAction(action: string): Promise<void> {
+  const android = getAndroidBridge();
+  if (android) {
+    try {
+      android.runSystemAction(action);
+    } catch {
+      // ignore
+    }
+    return;
+  }
   if (!isTauriRuntime()) return;
   return invoke('run_system_action', { action });
 }
 
 export async function quitShell(): Promise<void> {
+  const android = getAndroidBridge();
+  if (android) {
+    try {
+      android.quitApp();
+    } catch {
+      // ignore
+    }
+    return;
+  }
   if (!isTauriRuntime()) return;
   return invoke('quit_shell');
 }
 
 export async function forceStopShell(): Promise<void> {
+  const android = getAndroidBridge();
+  if (android) {
+    try {
+      android.quitApp();
+    } catch {
+      // ignore
+    }
+    return;
+  }
   if (!isTauriRuntime()) return;
   return invoke('force_stop_shell');
 }

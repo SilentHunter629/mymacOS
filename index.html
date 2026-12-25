@@ -17,7 +17,11 @@
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
     <script>
-      if ('serviceWorker' in navigator && !('__TAURI_INTERNALS__' in window)) {
+      if (
+        'serviceWorker' in navigator &&
+        !('__TAURI_INTERNALS__' in window) &&
+        !('__MYMACOS_ANDROID__' in window)
+      ) {
         window.addEventListener('load', () => {
           navigator.serviceWorker.register('./sw.js').catch(() => {});
         });

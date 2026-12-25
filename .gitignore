@@ -1,6 +1,12 @@
 node_modules/
 dist/
 src-tauri/target/
+android/.gradle/
+android/build/
+android/app/build/
+android/app/src/main/assets/
+android/local.properties
+*.apk
 *.log
 .DS_Store
 Thumbs.db
